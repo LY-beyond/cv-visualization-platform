@@ -1,7 +1,7 @@
-import { NavLink, Outlet } from "react-router-dom";
+import { NavLink, Outlet, useLocation } from "react-router-dom";
 
 import AssistantPanel from "../assistant/AssistantPanel";
-import { activeChapters, plannedChapters } from "../chapters/config";
+import { activeChapters, chapterSteps, plannedChapters } from "../chapters/config";
 import { useUiStore } from "../stores/uiStore";
 
 function navClass({ isActive }: { isActive: boolean }): string {
@@ -15,6 +15,7 @@ function navClass({ isActive }: { isActive: boolean }): string {
 
 export default function Layout() {
   const { theme, toggleTheme, sidebarOpen, toggleSidebar } = useUiStore();
+  const location = useLocation();
 
   /** 小屏点击章节后自动收起抽屉，桌面端保持展开。 */
   const closeSidebarOnMobile = () => {
@@ -87,17 +88,61 @@ export default function Layout() {
           <div className="my-2 hr-gradient" />
 
           <p className="px-3 pb-1 pt-2 text-xs font-semibold uppercase tracking-wider text-slate-400">课程章节</p>
-          {activeChapters.map((chapter) => (
-            <NavLink
-              key={chapter.id}
-              to={`/chapters/${chapter.id}`}
-              className={navClass}
-              onClick={closeSidebarOnMobile}
-            >
-              <span className="w-8 shrink-0 text-xs font-mono opacity-70">{chapter.order}</span>
-              <span className="truncate">{chapter.title}</span>
-            </NavLink>
-          ))}
+          {activeChapters.map((chapter) => {
+            const basePath = `/chapters/${chapter.id}`;
+            // 只展开当前所在模块，避免侧栏变成一整片列表
+            const expanded = location.pathname === basePath || location.pathname.startsWith(`${basePath}/`);
+            return (
+              <div key={chapter.id}>
+                <NavLink to={basePath} end className={navClass} onClick={closeSidebarOnMobile}>
+                  <span className="w-8 shrink-0 text-xs font-mono opacity-70">{chapter.order}</span>
+                  <span className="flex-1 truncate">{chapter.title}</span>
+                  <svg
+                    viewBox="0 0 24 24"
+                    className={[
+                      "h-3.5 w-3.5 shrink-0 transition-transform duration-200",
+                      expanded ? "rotate-180 opacity-80" : "opacity-40",
+                    ].join(" ")}
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <polyline points="6 9 12 15 18 9" />
+                  </svg>
+                </NavLink>
+                {expanded && (
+                  <div className="ml-[26px] mt-1 space-y-0.5 border-l border-slate-200 pl-3 dark:border-slate-700">
+                    {chapterSteps(chapter).map((step, stepIndex) => (
+                      <NavLink
+                        key={step.key}
+                        to={`${basePath}/${step.key}`}
+                        onClick={closeSidebarOnMobile}
+                        className={({ isActive }) => {
+                          // 案例独立页归属于交互实验步，侧栏保持高亮
+                          const caseActive =
+                            step.key === "lab" && location.pathname.startsWith(`${basePath}/case/`);
+                          const active = isActive || caseActive;
+                          return [
+                            "flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs transition-all duration-200",
+                            active
+                              ? "bg-brand-50 font-medium text-brand-700 dark:bg-brand-900/30 dark:text-brand-200"
+                              : "text-slate-500 hover:bg-slate-50 hover:text-brand-600 dark:text-slate-400 dark:hover:bg-slate-800/60 dark:hover:text-brand-200",
+                          ].join(" ");
+                        }}
+                      >
+                        <span className="font-mono text-[10px] opacity-60">
+                          {String(stepIndex + 1).padStart(2, "0")}
+                        </span>
+                        <span className="truncate">{step.label}</span>
+                      </NavLink>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
           {plannedChapters.length > 0 && (
             <>
               <p className="px-3 pb-1 pt-4 text-xs font-medium text-slate-400">后续扩展</p>
@@ -174,6 +219,26 @@ export default function Layout() {
             </p>
             <p className="truncate text-xs text-slate-400">知识点讲解 + 可交互案例 + 模型训练与对比</p>
           </div>
+
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label={theme === "dark" ? "切换到亮色模式" : "切换到暗色模式"}
+            title={theme === "dark" ? "切换到亮色模式" : "切换到暗色模式"}
+            className="ml-auto flex shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-slate-600 transition-all duration-200 hover:border-brand-300 hover:text-brand-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-brand-700 dark:hover:text-brand-200"
+          >
+            {theme === "dark" ? (
+              <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="12" cy="12" r="4.5" />
+                <path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M19.1 4.9l-1.8 1.8M6.7 17.3l-1.8 1.8" />
+              </svg>
+            ) : (
+              <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11Z" />
+              </svg>
+            )}
+            <span className="hidden sm:inline">{theme === "dark" ? "亮色" : "暗色"}</span>
+          </button>
         </header>
 
         <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 lg:px-8 lg:py-10">

@@ -1,12 +1,14 @@
 """训练历史持久化：逐轮指标与评估结果按任务归档。"""
 
 import json
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from app.core.paths import result_dir
 
 
-def save_history(task_id: str, metrics: List[Dict[str, Any]], evaluation: Dict[str, Any]) -> None:
+def save_history(
+    task_id: str, metrics: List[Dict[str, Any]], evaluation: Optional[Dict[str, Any]]
+) -> None:
     directory = result_dir(task_id)
     payload = {"task_id": task_id, "metrics": metrics, "evaluation": evaluation}
     (directory / "history.json").write_text(

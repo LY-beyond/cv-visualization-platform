@@ -104,6 +104,20 @@ export const caseGuidance: Record<string, CaseGuidance> = {
     hints: ["观察重叠区域是否存在接缝或鬼影。", "结合 RANSAC 内点数量判断配准质量。"],
     pitfalls: ["重叠区域过小或无纹理时，单应估计容易失败。"],
   },
+  harris_corners: {
+    principle: "Harris 用结构张量描述窗口内梯度分布：两个方向都变化大时是角点，只有一个方向大是边缘，都小是平坦区域。",
+    formula: "R = det(M) − k·trace(M)²,  M = [[Sxx, Sxy],[Sxy, Syy]]",
+    latex: "R = \\det(M) - k\\,\\operatorname{trace}(M)^2,\\quad M = \\begin{bmatrix}S_{xx}&S_{xy}\\\\S_{xy}&S_{yy}\\end{bmatrix}",
+    hints: ["逐步播放：梯度 → 二阶矩 → 结构张量 → 响应 R → 阈值 → NMS。", "调大阈值会减少候选但保留更强角点；调大 NMS 半径会让点更稀疏。", "对比响应热力图，注意边缘区域 R 常为负。"],
+    pitfalls: ["k 不是越大越好，常用 0.04~0.06；过大易把边缘误判为角点。", "阈值是相对 max(R) 的比例，换图后绝对值没有可比性。"],
+  },
+  fast_corners: {
+    principle: "FAST 检查候选中心周围半径 3 的 16 个圆周点，若存在连续 N 个都明显亮于或暗于中心，则判定为角点，再按评分做 NMS。",
+    formula: "∃ contiguous N : |P_i − C| > t",
+    latex: "\\exists\\,\\text{contiguous } N:\\ |P_i - C| > t",
+    hints: ["看 16 点圆周响应图：红/蓝点分别表示更亮/更暗，高亮段为满足连续条件的点。", "提高灰度阈值会减少角点但更稳定；连续点数 N 从 9 增到 12 会更严格。", "对比 Harris：FAST 不计算结构张量，耗时明显更低。"],
+    pitfalls: ["FAST 不做亚像素精化，定位精度低于 Harris/Shi-Tomasi。", "圆周半径变化会改变比较位置，半径过小容易受噪声影响。"],
+  },
 
   // 第 3 章
   bow_animation: {
@@ -301,12 +315,33 @@ export const caseGuidance: Record<string, CaseGuidance> = {
     hints: ["调整基线或焦距，观察同一视差对应的深度变化。", "注意远距离处深度误差被显著放大。"],
     pitfalls: ["视差为 0 或过小时无法求深度，远距离区域通常缺失。"],
   },
+  optical_flow_lk: {
+    principle: "Lucas-Kanade 假设局部窗口内光流恒定，用最小二乘求解每个点的速度 (u,v)；通过金字塔先在粗层估计大位移，再逐层细化，突破单窗口位移上限。",
+    formula: "AᵀA·Δv = Aᵀ(−I_t),  迭代直到 |Δv| < ε",
+    latex: "A^\\top A\\,\\Delta v = A^\\top(-I_t),\\quad \\lVert\\Delta v\\rVert < \\varepsilon",
+    hints: ["看残差收敛曲线：每轮迭代的位移增量应逐步下降到 0。", "切换金字塔层数：层数越多，末端误差越小，越能捕获大位移。", "向量场颜色按运动方向 HSV 编码，长度表示速度大小。"],
+    pitfalls: ["单层 LK 只能跟踪小于半个窗口的位移，大运动会直接丢失。", "光照变化或无纹理区域会使 AᵀA 接近奇异，残差曲线不下降。"],
+  },
+  camera_calibration: {
+    principle: "相机标定通过多姿态棋盘格角点的重投影误差，联合求解内参矩阵 K 与畸变系数 D；LM 优化迭代使 RMS 单调下降。",
+    formula: "K, D = argmin Σ ‖π(Xᵢ; K, D) − pᵢ‖²",
+    latex: "K,D = \\arg\\min \\sum_i \\lVert \\pi(X_i; K, D) - p_i \\rVert^2",
+    hints: ["看重投影误差热力图：亮区是定位偏差较大的角点。", "看优化收敛曲线：RMS 随迭代次数下降，最终趋于检测噪声水平。", "对比注入的 k1 与估计的 k1，理解多姿态对视畸变求解的重要性。"],
+    pitfalls: ["单一视角（尤其只有面内旋转）是退化的，无法稳定求解焦距与畸变。", "重投影误差小不代表参数绝对正确，只代表该组参数能很好拟合观测。"],
+  },
   vqa_pipeline: {
     principle: "视觉问答把图像内容编码为标签向量、问题编码为语义向量，用余弦相似度选择最匹配的答案。",
     formula: "sim(a, b) = (a·b) / (||a||·||b||)",
     latex: "\\text{sim}(a,b) = \\frac{a \\cdot b}{\\lVert a \\rVert\\,\\lVert b \\rVert}",
     hints: ["切换不同问题，观察各类别激活强度的变化。", "对比相似度最高的类别与预期答案是否一致。"],
     pitfalls: ["简化模型只考察语义相似度，不包含真实的空间关系推理。"],
+  },
+  clip_alignment: {
+    principle: "CLIP 用图像塔与文本塔分别编码，把两类向量投影到同一语义空间；通过对称 InfoNCE 拉近匹配图文、推远负样本，零样本分类就是对候选文本的相似度排序。",
+    formula: "sim(i,t) = (i·t) / (||i||·||t||),  p_k = softmax(sim(i,t_k)/T)",
+    latex: "\\text{sim}(i,t)=\\frac{i\\cdot t}{\\lVert i\\rVert\\,\\lVert t\\rVert},\\quad p_k=\\mathrm{softmax}\\big(\\text{sim}(i,t_k)/T\\big)",
+    hints: ["切换 prompt 模板，观察同一图像的文本向量变化如何影响相似度矩阵。", "把温度 T 从 0.5 降到 0.05，观察 Top-K 概率分布变尖锐。", "在自定义标签里输入新类别，验证零样本分类无需重新训练。"],
+    pitfalls: ["相似度矩阵的对角线不保证一定最高：模板措辞与场景噪声都会影响结果。", "温度不改变相似度排序，只改变 softmax 概率的集中程度。"],
   },
 
   // 上机实验转化的案例
@@ -392,6 +427,40 @@ export const caseGuidance: Record<string, CaseGuidance> = {
     latex: "\\text{keep} = \\{b_i : \\operatorname{IoU}(b_i,b_j) < \\tau\\}",
     hints: ["固定 IoU=0.45，逐步提高置信度阈值，观察保留数与类别分布。", "把 IoU 降到 0.1，观察相邻目标是否被误删。"],
     pitfalls: ["置信度阈值与 NMS 阈值作用在不同维度，不能互相替代；报告中的 23 与 22 不能直接比较，因为阈值不同。"],
+  },
+
+  // 第 10 章
+  pose_lab: {
+    principle: "MoveNet 先在缩放后的图像上预测 17 个关键点的热图与偏移，再取峰值得到坐标，最后按人体拓扑连线并叠加置信度。",
+    formula: "p̂_k = argmax H_k，score_k = max H_k",
+    latex: "\\hat{p}_k = \\arg\\max H_k,\\quad s_k = \\max H_k",
+    hints: [
+      "先用预设图跑单人 Thunder，记录延迟；再切到多人 Lightning，对比人数与延迟。",
+      "把置信度阈值从 0.2 提到 0.5，观察低分关键点与对应骨骼淡出。",
+      "点击关键点表中的行，在画布上定位该点的位置与分数。",
+    ],
+    pitfalls: [
+      "多人模型并不会无限扩展人数，MoveNet MultiPose 单次最多 6 人。",
+      "相机或上传图片分辨率过低时，手腕、脚踝等小关节置信度会明显下降。",
+      "动作概率条是教学级分类器输出，不等于论文级动作识别精度。",
+    ],
+  },
+
+  // 第 11 章
+  gan_lab: {
+    principle: "生成器 G 把潜变量映射为图像，判别器 D 判断真假；二者交替优化，最终 G 学会逼近训练数据分布。",
+    formula: "min_G max_D E_x[log D(x)] + E_z[log(1 − D(G(z)))]",
+    latex: "\\min_G\\max_D\\; \\mathbb{E}_x[\\log D(x)] + \\mathbb{E}_z[\\log(1-D(G(z)))]",
+    hints: [
+      "拖动潜变量 x/y，观察 4×4 网格整体风格如何连续变化。",
+      "用轮次滑块从第 1 轮回放到第 10 轮，注意轮廓从噪声逐渐变成类别形状。",
+      "打开模式坍塌示意，对比正常网格与高度重复的网格差异。",
+    ],
+    pitfalls: [
+      "loss_g 与 loss_d 此消彼长是正常博弈，不是训练失败；要看样本质量而非单一 loss。",
+      "GAN 没有分类准确率，不能用 Top-1 评价生成器。",
+      "短轮次 CPU 训练只能得到粗略轮廓，不能与论文级高分辨率结果比较。",
+    ],
   },
 };
 

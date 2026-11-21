@@ -35,6 +35,20 @@ class MetricPoint(BaseModel):
     accuracy: Optional[float] = None
     val_loss: Optional[float] = None
     val_accuracy: Optional[float] = None
+    miou: Optional[float] = None
+    loss_box: Optional[float] = None
+    loss_cls: Optional[float] = None
+    precision: Optional[float] = None
+    recall: Optional[float] = None
+    map50: Optional[float] = None
+    # 生成模型（DCGAN）与关键点（heatmap CNN）专用指标
+    loss_g: Optional[float] = None
+    loss_d: Optional[float] = None
+    d_real: Optional[float] = None
+    d_fake: Optional[float] = None
+    pck: Optional[float] = None
+    # 逐轮可视化：samples 为 data URL（PNG），供前端回放，不依赖额外静态路由
+    visuals: Dict[str, Any] = Field(default_factory=dict)
 
 
 class TrainEvent(BaseModel):
@@ -59,6 +73,10 @@ class EvaluationResult(BaseModel):
     task_id: str
     accuracy: Optional[float] = None
     top5_accuracy: Optional[float] = None
+    map50: Optional[float] = None
+    pck: Optional[float] = None
+    precision: Optional[float] = None
+    recall: Optional[float] = None
     confusion_matrix: List[List[int]] = Field(default_factory=list)
     class_names: List[str] = Field(default_factory=list)
     error_samples: List[ErrorSample] = Field(default_factory=list)

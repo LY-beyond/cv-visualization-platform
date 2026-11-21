@@ -4,8 +4,10 @@ import json
 from typing import Any, Dict, List
 
 from fastapi import APIRouter
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 
+from app.core.exceptions import NotFoundError
+from app.core.paths import result_dir
 from app.core.response import ApiResponse, ok
 from app.models.registry import model_registry
 from app.schemas.training import ComparisonItem, EvaluationResult, TrainRequest, TrainTaskInfo
@@ -78,6 +80,17 @@ def get_history(task_id: str):
             "evaluation": task.evaluation,
         }
     return ok(payload)
+
+
+@router.get("/tasks/{task_id}/artifacts/{name:path}")
+def get_artifact(task_id: str, name: str):
+    """返回训练过程中落盘的样例产物（如 samples/epoch_10.png），并阻止目录穿越。"""
+    task_manager.get(task_id)
+    base = result_dir(task_id).resolve()
+    candidate = (base / name).resolve()
+    if base not in candidate.parents or not candidate.is_file():
+        raise NotFoundError(f"产物不存在: {name}")
+    return FileResponse(candidate)
 
 
 @router.get("/tasks/{task_id}/events")

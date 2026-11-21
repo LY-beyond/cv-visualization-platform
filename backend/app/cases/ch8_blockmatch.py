@@ -1,0 +1,364 @@
+"""第 8 章：双目块匹配（Block Matching）深度估计。
+
+程序化生成分层深度的左右视图（固定随机种子），用 SAD / SSD / NCC
+在视差范围内逐层计算块代价，WTA 取最优视差，再做左右一致性检查、
+中值滤波，最后按 Z = f·B/d 换算深度。
+"""
+
+from __future__ import annotations
+
+from typing import Any, Dict, List, Tuple
+
+import cv2
+import numpy as np
+
+from app.algorithms import numpy_ops
+from app.cases.base import BaseCase
+from app.cases.imaging import (
+    chart_item,
+    image_item,
+    montage,
+    param_float,
+    param_int,
+    to_data_url,
+)
+from app.schemas.common import CaseOutput
+
+_HEIGHT, _WIDTH = 240, 360
+_BACKGROUND_DISPARITY = 8
+
+# (视差, 形状, 几何) —— 由远到近依次绘制，视差越大越近
+_LAYERS: List[Tuple[int, str, Tuple[int, int, int, int]]] = [
+    (14, "rect", (56, 206, 152, 232)),
+    (20, "rect", (202, 62, 330, 150)),
+    (36, "rect", (42, 42, 180, 198)),
+    (48, "circle", (272, 196, 46)),
+]
+
+
+# ---------------------------------------------------------------------------
+# 合成双目场景
+# ---------------------------------------------------------------------------
+def _texture(seed: int, height: int, width: int) -> np.ndarray:
+    """生成高频纹理 + 低频起伏的灰度贴图，保证块匹配有足够唯一性。"""
+    rng = np.random.default_rng(seed)
+    base = cv2.GaussianBlur(
+        rng.normal(0.0, 1.0, (height, width)).astype(np.float32), (0, 0), 6.0,
+    )
+    base /= max(float(np.abs(base).max()), 1e-6)
+    xx = np.arange(width, dtype=np.float32)[None, :]
+    yy = np.arange(height, dtype=np.float32)[:, None]
+    texture = 120.0 + 62.0 * base + 10.0 * rng.normal(0.0, 1.0, (height, width)).astype(np.float32)
+    # 相位随另一坐标缓变，避免固定周期的条纹造成视差混叠
+    texture += 12.0 * np.sin(xx * 0.13 + 2.5 * np.sin(yy * 0.045))
+    texture += 8.0 * np.cos(yy * 0.19 + 2.0 * np.sin(xx * 0.06))
+    for _ in range(16):
+        cx = int(rng.integers(14, width - 14))
+        cy = int(rng.integers(14, height - 14))
+        radius = int(rng.integers(6, 15))
+        cv2.circle(texture, (cx, cy), radius, float(rng.integers(55, 205)), -1)
+        cv2.rectangle(
+            texture, (cx + 5, cy + 3),
+            (cx + 5 + radius, cy + 3 + radius // 2),
+            float(rng.integers(60, 200)), -1,
+        )
+    return np.clip(texture, 0, 255).astype(np.float32)
+
+
+def _stereo_scene(noise_level: float) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """返回 (左图, 右图, 左图真值视差图)；同名点只在水平方向位移。"""
+    height, width = _HEIGHT, _WIDTH
+    gt = np.full((height, width), _BACKGROUND_DISPARITY, dtype=np.int32)
+    for disparity, kind, geom in _LAYERS:
+        if kind == "rect":
+            x0, y0, x1, y1 = geom
+            gt[y0:y1, x0:x1] = disparity
+        else:
+            cx, cy, radius = geom
+            cv2.circle(gt, (cx, cy), radius, disparity, -1)
+
+    left = _texture(31, height, width)
+    for index, (disparity, _, _) in enumerate(_LAYERS):
+        mask = gt == disparity
+        left[mask] = _texture(101 + index * 7, height, width)[mask]
+        eroded = cv2.erode(mask.astype(np.uint8), np.ones((3, 3), np.uint8)).astype(bool)
+        left[mask & ~eroded] = 28.0
+
+    # 正向投影：左图 (x, y) 的点在右图的 (x - d, y)，近处覆盖远处
+    right = np.zeros_like(left)
+    right_gt = np.zeros((height, width), dtype=np.int32)
+    levels = sorted({_BACKGROUND_DISPARITY} | {layer[0] for layer in _LAYERS})
+    for disparity in levels:
+        ys, xs = np.nonzero(gt == disparity)
+        target_x = xs - disparity
+        keep = target_x >= 0
+        right[ys[keep], target_x[keep]] = left[ys[keep], xs[keep]]
+        right_gt[ys[keep], target_x[keep]] = disparity
+    # 遮挡/边界空洞用背景平面补齐，并标记为无效匹配目标
+    holes = right_gt == 0
+    background = _texture(31, height, width)
+    right[holes] = background[holes]
+
+    if noise_level > 0:
+        rng = np.random.default_rng(77)
+        sigma = 22.0 * float(noise_level)
+        left = np.clip(left + rng.normal(0.0, sigma, left.shape), 0, 255)
+        right = np.clip(right + rng.normal(0.0, sigma, right.shape), 0, 255)
+    return left.astype(np.uint8), right.astype(np.uint8), gt
+
+
+# ---------------------------------------------------------------------------
+# 块匹配
+# ---------------------------------------------------------------------------
+def _block_cost(a: np.ndarray, b: np.ndarray, window: int, cost_name: str) -> np.ndarray:
+    ksize = (window, window)
+    if cost_name == "SSD":
+        return cv2.boxFilter((a - b) ** 2, -1, ksize, normalize=False, borderType=cv2.BORDER_REFLECT)
+    if cost_name == "NCC":
+        mean_a = cv2.boxFilter(a, -1, ksize, normalize=True, borderType=cv2.BORDER_REFLECT)
+        mean_b = cv2.boxFilter(b, -1, ksize, normalize=True, borderType=cv2.BORDER_REFLECT)
+        mean_aa = cv2.boxFilter(a * a, -1, ksize, normalize=True, borderType=cv2.BORDER_REFLECT)
+        mean_bb = cv2.boxFilter(b * b, -1, ksize, normalize=True, borderType=cv2.BORDER_REFLECT)
+        mean_ab = cv2.boxFilter(a * b, -1, ksize, normalize=True, borderType=cv2.BORDER_REFLECT)
+        var_a = np.maximum(mean_aa - mean_a * mean_a, 0.0)
+        var_b = np.maximum(mean_bb - mean_b * mean_b, 0.0)
+        cov = mean_ab - mean_a * mean_b
+        ncc = np.clip(cov / (np.sqrt(var_a * var_b) + 1e-6), -1.0, 1.0)
+        return (1.0 - ncc).astype(np.float32)
+    return cv2.boxFilter(np.abs(a - b), -1, ksize, normalize=False, borderType=cv2.BORDER_REFLECT)
+
+
+def _disparity_map(source: np.ndarray, target: np.ndarray, max_disparity: int,
+                   window: int, cost_name: str, reverse: bool = False,
+                   keep_costs: bool = True):
+    """逐视差计算块代价并 WTA；越界区域代价保持 +inf。"""
+    height, width = source.shape
+    costs = np.full((max_disparity, height, width), np.inf, dtype=np.float32)
+    for offset in range(1, max_disparity + 1):
+        if reverse:
+            a, b = source[:, : width - offset], target[:, offset:]
+            costs[offset - 1, :, : width - offset] = _block_cost(a, b, window, cost_name)
+        else:
+            a, b = source[:, offset:], target[:, : width - offset]
+            costs[offset - 1, :, offset:] = _block_cost(a, b, window, cost_name)
+    best = costs.min(axis=0)
+    disparity = costs.argmin(axis=0).astype(np.float32) + 1.0
+    return disparity, best, (costs if keep_costs else None)
+
+
+def _zoom_patch(gray: np.ndarray, cx: int, cy: int, size: int, label: str) -> np.ndarray:
+    """放大显示单个匹配窗口，用于展示窗口在右图上的搜索位置。"""
+    height, width = gray.shape
+    half = size // 2
+    x0 = int(np.clip(cx - half, 0, max(0, width - size)))
+    y0 = int(np.clip(cy - half, 0, max(0, height - size)))
+    patch = gray[y0:y0 + size, x0:x0 + size]
+    scale = max(6, 210 // max(size, 1))
+    patch = cv2.resize(patch, (size * scale, size * scale), interpolation=cv2.INTER_NEAREST)
+    patch = cv2.cvtColor(patch, cv2.COLOR_GRAY2BGR)
+    canvas = np.full((patch.shape[0] + 30, patch.shape[1] + 20, 3), 248, dtype=np.uint8)
+    canvas[30:, 10:10 + patch.shape[1]] = patch
+    cv2.putText(canvas, label, (10, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.5,
+                (32, 38, 48), 1, cv2.LINE_AA)
+    return canvas
+
+
+class BlockMatchingCase(BaseCase):
+    """双目块匹配：SAD/SSD/NCC 块代价 + WTA + 左右一致性 + 深度换算。"""
+
+    def execute(self, params: Dict[str, Any], image: Any = None) -> CaseOutput:
+        cost_name = str(params.get("cost", "SAD")).upper()
+        if cost_name not in ("SAD", "SSD", "NCC"):
+            cost_name = "SAD"
+        window = param_int(params, "window", 7, 3, 9)
+        window = min((3, 5, 7, 9), key=lambda value: abs(value - window))
+        max_disparity = param_int(params, "disparity_range", 48, 16, 96)
+        noise = param_float(params, "noise", 0.3, 0.0, 1.2)
+        focal = param_float(params, "focal", 600.0, 200.0, 1500.0)
+        baseline = param_float(params, "baseline", 0.12, 0.02, 0.6)
+        median_raw = params.get("median", True)
+        use_median = median_raw not in (False, 0, "0", "false", "False", "off")
+
+        left, right, gt = _stereo_scene(noise)
+        left_f = left.astype(np.float32)
+        right_f = right.astype(np.float32)
+        disparity, best_cost, cost_volume = _disparity_map(
+            left_f, right_f, max_disparity, window, cost_name,
+        )
+        right_disparity, right_best, _ = _disparity_map(
+            right_f, left_f, max_disparity, window, cost_name,
+            reverse=True, keep_costs=False,
+        )
+
+        height, width = left.shape
+        half = window // 2
+        ys, xs = np.mgrid[0:height, 0:width]
+        valid = np.isfinite(best_cost)
+        valid &= (xs - disparity >= half) & (xs + half <= width - 1)
+        valid &= (ys >= half) & (ys + half <= height - 1)
+
+        # 左右一致性：左图视差 d 的点应能在右图 x-d 处得到相近视差
+        right_valid = np.isfinite(right_best)
+        sample_x = np.clip(xs - disparity.astype(np.int32), 0, width - 1)
+        counterpart = np.take_along_axis(
+            np.where(right_valid, right_disparity, 0.0), sample_x, axis=1,
+        )
+        valid &= (counterpart > 0) & (np.abs(disparity - counterpart) <= 1.0)
+
+        if use_median:
+            filtered = cv2.medianBlur(np.clip(disparity, 0, max_disparity).astype(np.uint8), 5)
+            disparity_out = np.where(valid, filtered.astype(np.float32), 0.0)
+        else:
+            disparity_out = np.where(valid, disparity, 0.0)
+
+        depth = numpy_ops.depth_from_disparity(disparity_out, focal, baseline)
+        depth = np.nan_to_num(depth, nan=0.0, posinf=0.0, neginf=0.0)
+        depth[~valid] = 0.0
+        valid_count = int(valid.sum())
+
+        disparity_vis = np.clip(disparity_out / max(max_disparity, 1) * 255, 0, 255).astype(np.uint8)
+        disparity_color = cv2.applyColorMap(disparity_vis, cv2.COLORMAP_TURBO)
+        disparity_color[~valid] = 0
+
+        # 用有效像素的分位数做稳健归一化，避免个别错误视差把动态范围拉爆
+        if valid_count > 0:
+            near, far = np.percentile(depth[valid], [2.0, 98.0])
+        else:
+            near, far = 0.0, 1.0
+        span = max(float(far - near), 1e-6)
+        depth_norm = np.clip(1.0 - (depth - float(near)) / span, 0.0, 1.0)
+        depth_vis = (depth_norm * 255).astype(np.uint8)
+        depth_color = cv2.applyColorMap(depth_vis, cv2.COLORMAP_TURBO)
+        depth_color[~valid] = 0
+
+        base = cv2.cvtColor(left, cv2.COLOR_GRAY2BGR)
+        tint = np.zeros_like(base)
+        tint[valid] = (90, 200, 110)
+        tint[~valid] = (60, 60, 210)
+        consistency = cv2.addWeighted(base, 0.45, tint, 0.55, 0)
+
+        # 单像素块代价曲线（固定取窗口内部的一个像素）
+        cy, cx = height // 2, min(120, width - 1 - half)
+        curve = cost_volume[:, cy, cx]
+        curve_data = [
+            [index + 1, round(float(value), 4)]
+            for index, value in enumerate(curve) if np.isfinite(value)
+        ]
+        best_d = int(max(1, round(float(disparity[cy, cx]))))
+        truth_d = int(gt[cy, cx])
+        option = {
+            "tooltip": {"trigger": "axis"},
+            "grid": {"left": 62, "right": 24, "top": 48, "bottom": 42},
+            "xAxis": {"type": "value", "name": "视差 d（像素）", "min": 0, "max": max_disparity},
+            "yAxis": {"type": "value", "name": f"{cost_name} 块代价"},
+            "series": [{
+                "name": cost_name,
+                "type": "line",
+                "smooth": True,
+                "showSymbol": False,
+                "data": curve_data,
+                "lineStyle": {"color": "#0d9488", "width": 2},
+                "markLine": {
+                    "symbol": "none",
+                    "silent": True,
+                    "data": [{
+                        "xAxis": truth_d,
+                        "label": {"formatter": f"真值 {truth_d}px"},
+                        "lineStyle": {"type": "dashed", "color": "#ef4444"},
+                    }],
+                },
+                "markPoint": {
+                    "symbolSize": 46,
+                    "data": [{"type": "min", "name": "WTA"}],
+                    "label": {"formatter": "min"},
+                },
+            }],
+        }
+
+        left_patch = _zoom_patch(left, cx, cy, window, f"LEFT {window}x{window}")
+        right_patch = _zoom_patch(
+            right, int(np.clip(cx - best_d, 0, width - 1)), cy, window, f"RIGHT @x-{best_d}",
+        )
+        gap = np.full((left_patch.shape[0], 48, 3), 248, dtype=np.uint8)
+        cv2.putText(gap, "=>", (5, left_patch.shape[0] // 2), cv2.FONT_HERSHEY_SIMPLEX,
+                    0.6, (32, 38, 48), 1, cv2.LINE_AA)
+        window_pair = np.hstack([left_patch, gap, right_patch])
+
+        if valid_count > 0:
+            mae_text = f"{float(np.abs(disparity_out[valid] - gt[valid]).mean()):.2f} px"
+        else:
+            mae_text = "-"
+        metrics = {
+            "窗口大小": f"{window} × {window}",
+            "代价函数": cost_name,
+            "视差范围": f"1 ~ {max_disparity} px",
+            "有效像素占比": f"{valid_count / float(valid.size) * 100:.1f}%",
+            "视差平均绝对误差": mae_text,
+            "中值滤波": "开启" if use_median else "关闭",
+            "基线 / 焦距": f"{baseline:.2f} m / {int(focal)} px",
+        }
+
+        steps = [
+            {"title": "① 左右校正", "description":
+             "把左右相机图像校正到同一极线，同名点只在水平方向存在位移，"
+             "搜索从二维降为一维。",
+             "formula": "x_L − x_R = d，y_L = y_R",
+             "image": to_data_url(montage([("LEFT", left), ("RIGHT", right)],
+                                          cols=2, cell=(300, 220)))},
+            {"title": "② 选择匹配窗口", "description":
+             f"以每个像素为中心取 {window}×{window} 的块作为描述子，"
+             "窗口越大越稳健，但边缘与细小结构会被过度平滑。",
+             "formula": "C(x, y, d) = cost(W_L(x, y), W_R(x − d, y))",
+             "image": to_data_url(_zoom_patch(left, cx, cy, window, f"window {window}x{window}"))},
+            {"title": "③ 逐视差计算块代价", "description":
+             f"在 1 ~ {max_disparity} px 内逐个视差滑动窗口并计算 {cost_name}，"
+             "得到代价体；示意图中右侧窗口向左移动 d 个像素后与左侧窗口比较。",
+             "formula": {
+                 "SAD": "C = Σ |I_L − I_R|",
+                 "SSD": "C = Σ (I_L − I_R)²",
+                 "NCC": "C = 1 − Σ(a−ā)(b−b̄) / √(Σ(a−ā)²Σ(b−b̄)²)",
+             }[cost_name],
+             "image": to_data_url(window_pair)},
+            {"title": "④ WTA 取最小代价", "description":
+             "对每个像素在代价体中取代价最小的视差作为估计值；"
+             "代价曲线图中红色虚线为合成场景真值。",
+             "formula": "d*(x, y) = argmin_d C(x, y, d)",
+             "image": to_data_url(disparity_color)},
+            {"title": "⑤ 亚像素 / 后处理", "description":
+             ("对显著离群点做 5×5 中值滤波，并用左右一致性检查剔除遮挡与匹配歧义像素，"
+              "未通过像素置 0。") if use_median else
+             ("关闭中值滤波，仅保留左右一致性检查；未通过像素置 0。"),
+             "formula": "|d_L(x, y) − d_R(x − d_L, y)| ≤ 1",
+             "image": to_data_url(consistency)},
+            {"title": "⑥ 深度换算", "description":
+             "视差与深度成反比：视差越大越近；无效像素（边缘、视差越界、"
+             "遮挡）深度置 0 并显示为黑色。",
+             "formula": "Z = f · B / d",
+             "image": to_data_url(depth_color)},
+        ]
+
+        images = [
+            image_item("左图（参考）", cv2.cvtColor(left, cv2.COLOR_GRAY2BGR),
+                       "程序化分层场景，纹理固定随机种子生成"),
+            image_item("右图（目标）", cv2.cvtColor(right, cv2.COLOR_GRAY2BGR),
+                       "由真值视差正向投影得到，仅存在水平位移"),
+            image_item("视差图（伪彩色）", disparity_color,
+                       f"WTA + 左右一致性；无效像素置黑，范围 1 ~ {max_disparity} px"),
+            image_item("深度图（伪彩色）", depth_color,
+                       "按 Z = f·B/d 换算；无效像素深度置 0（黑色）"),
+            image_item("左右一致性检查", consistency,
+                       "绿色为通过检查的有效像素，红色为无效像素"),
+        ]
+
+        return CaseOutput(
+            images=images,
+            charts=[chart_item(
+                f"单像素块代价曲线（第 {cy} 行 / 第 {cx} 列）", option,
+            )],
+            steps=steps,
+            metrics=metrics,
+            message=(
+                f"当前 {cost_name} + {window}×{window} 窗口，视差搜索 1 ~ {max_disparity} px；"
+                "彩色块状区域对应分层的已知真值视差，可用于检验匹配精度。"
+            ),
+        )

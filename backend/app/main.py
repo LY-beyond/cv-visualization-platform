@@ -15,6 +15,7 @@ from app.core.config import (
     ASSETS_DIR,
     BASE_DIR,
     CORS_ORIGINS,
+    STORAGE_DIR,
 )
 from app.core.exceptions import register_exception_handlers
 from app.core.logging import setup_logging
@@ -53,6 +54,18 @@ app.mount("/assets", StaticFiles(directory=str(ASSETS_DIR)), name="assets")
 @app.get("/api/health", tags=["系统"])
 def health() -> dict:
     return {"code": 0, "message": "ok", "data": {"name": APP_NAME, "version": APP_VERSION}}
+
+
+@app.get("/api/exports/clip_embeddings.json", include_in_schema=False)
+def clip_embeddings_export():
+    """CLIP 双塔训练导出的真实图文向量，供前端实验室加载。"""
+    path = STORAGE_DIR / "exports" / "clip_embeddings.json"
+    if not path.is_file():
+        return JSONResponse(
+            status_code=404,
+            content={"code": 404, "message": "尚未生成 CLIP embeddings，请先完成一次 CLIP 双塔训练"},
+        )
+    return FileResponse(path, media_type="application/json")
 
 
 @app.get("/", include_in_schema=False)

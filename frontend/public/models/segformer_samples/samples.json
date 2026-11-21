@@ -1,0 +1,1018 @@
+{
+  "version": 2,
+  "default_sample": "crosswalk_people",
+  "samples": [
+    {
+      "id": "crosswalk_people",
+      "name": "Crosswalk People",
+      "image": "/assets/segformer/crosswalk_people.jpg",
+      "width": 640,
+      "height": 427,
+      "miou": 0.786,
+      "classes": [
+        {
+          "id": 0,
+          "name": "road",
+          "cn": "道路",
+          "color": "#7E3F98"
+        },
+        {
+          "id": 1,
+          "name": "sidewalk",
+          "cn": "人行道",
+          "color": "#C084FC"
+        },
+        {
+          "id": 2,
+          "name": "building",
+          "cn": "建筑",
+          "color": "#6B7280"
+        },
+        {
+          "id": 3,
+          "name": "sky",
+          "cn": "天空",
+          "color": "#60A5FA"
+        },
+        {
+          "id": 4,
+          "name": "vegetation",
+          "cn": "植被",
+          "color": "#84CC16"
+        },
+        {
+          "id": 5,
+          "name": "person",
+          "cn": "行人",
+          "color": "#EF4444"
+        },
+        {
+          "id": 6,
+          "name": "vehicle",
+          "cn": "车辆",
+          "color": "#2563EB"
+        },
+        {
+          "id": 7,
+          "name": "traffic light",
+          "cn": "交通灯",
+          "color": "#EAB308"
+        }
+      ],
+      "regions": [
+        {
+          "class": "sky",
+          "polygon": [
+            [
+              0,
+              0
+            ],
+            [
+              640,
+              0
+            ],
+            [
+              640,
+              72
+            ],
+            [
+              0,
+              88
+            ]
+          ],
+          "probability": 0.82
+        },
+        {
+          "class": "building",
+          "polygon": [
+            [
+              0,
+              0
+            ],
+            [
+              640,
+              0
+            ],
+            [
+              640,
+              198
+            ],
+            [
+              510,
+              185
+            ],
+            [
+              380,
+              126
+            ],
+            [
+              250,
+              112
+            ],
+            [
+              0,
+              145
+            ]
+          ],
+          "probability": 0.78
+        },
+        {
+          "class": "vegetation",
+          "polygon": [
+            [
+              0,
+              118
+            ],
+            [
+              112,
+              102
+            ],
+            [
+              188,
+              168
+            ],
+            [
+              128,
+              238
+            ],
+            [
+              0,
+              252
+            ]
+          ],
+          "probability": 0.74
+        },
+        {
+          "class": "sidewalk",
+          "polygon": [
+            [
+              0,
+              258
+            ],
+            [
+              640,
+              236
+            ],
+            [
+              640,
+              427
+            ],
+            [
+              0,
+              427
+            ]
+          ],
+          "probability": 0.69
+        },
+        {
+          "class": "road",
+          "polygon": [
+            [
+              0,
+              282
+            ],
+            [
+              640,
+              252
+            ],
+            [
+              640,
+              427
+            ],
+            [
+              0,
+              427
+            ]
+          ],
+          "probability": 0.86
+        },
+        {
+          "class": "vehicle",
+          "polygon": [
+            [
+              390,
+              60
+            ],
+            [
+              566,
+              58
+            ],
+            [
+              590,
+              198
+            ],
+            [
+              372,
+              212
+            ]
+          ],
+          "probability": 0.77
+        },
+        {
+          "class": "vehicle",
+          "polygon": [
+            [
+              520,
+              118
+            ],
+            [
+              636,
+              112
+            ],
+            [
+              640,
+              270
+            ],
+            [
+              520,
+              278
+            ]
+          ],
+          "probability": 0.72
+        },
+        {
+          "class": "person",
+          "polygon": [
+            [
+              28,
+              174
+            ],
+            [
+              105,
+              174
+            ],
+            [
+              112,
+              417
+            ],
+            [
+              25,
+              417
+            ]
+          ],
+          "probability": 0.92
+        },
+        {
+          "class": "person",
+          "polygon": [
+            [
+              122,
+              148
+            ],
+            [
+              188,
+              148
+            ],
+            [
+              196,
+              413
+            ],
+            [
+              112,
+              413
+            ]
+          ],
+          "probability": 0.9
+        },
+        {
+          "class": "person",
+          "polygon": [
+            [
+              265,
+              168
+            ],
+            [
+              343,
+              168
+            ],
+            [
+              350,
+              420
+            ],
+            [
+              258,
+              420
+            ]
+          ],
+          "probability": 0.88
+        },
+        {
+          "class": "traffic light",
+          "polygon": [
+            [
+              26,
+              48
+            ],
+            [
+              71,
+              48
+            ],
+            [
+              72,
+              128
+            ],
+            [
+              24,
+              128
+            ]
+          ],
+          "probability": 0.83
+        }
+      ]
+    },
+    {
+      "id": "classroom_equipment",
+      "name": "Classroom Equipment",
+      "image": "/assets/segformer/classroom_equipment.jpg",
+      "width": 3840,
+      "height": 2880,
+      "miou": 0.764,
+      "classes": [
+        {
+          "id": 0,
+          "name": "floor",
+          "cn": "地面",
+          "color": "#A16207"
+        },
+        {
+          "id": 1,
+          "name": "wall",
+          "cn": "墙面",
+          "color": "#93C5FD"
+        },
+        {
+          "id": 2,
+          "name": "window",
+          "cn": "窗户",
+          "color": "#60A5FA"
+        },
+        {
+          "id": 3,
+          "name": "table",
+          "cn": "桌子",
+          "color": "#F59E0B"
+        },
+        {
+          "id": 4,
+          "name": "chair",
+          "cn": "椅子",
+          "color": "#22C55E"
+        },
+        {
+          "id": 5,
+          "name": "board",
+          "cn": "白板",
+          "color": "#E5E7EB"
+        },
+        {
+          "id": 6,
+          "name": "cabinet",
+          "cn": "柜子",
+          "color": "#8B5CF6"
+        }
+      ],
+      "regions": [
+        {
+          "class": "wall",
+          "polygon": [
+            [
+              0,
+              0
+            ],
+            [
+              3840,
+              0
+            ],
+            [
+              3840,
+              1590
+            ],
+            [
+              0,
+              1610
+            ]
+          ],
+          "probability": 0.84
+        },
+        {
+          "class": "window",
+          "polygon": [
+            [
+              265,
+              420
+            ],
+            [
+              935,
+              405
+            ],
+            [
+              925,
+              1125
+            ],
+            [
+              260,
+              1110
+            ]
+          ],
+          "probability": 0.79
+        },
+        {
+          "class": "window",
+          "polygon": [
+            [
+              1180,
+              415
+            ],
+            [
+              1735,
+              410
+            ],
+            [
+              1725,
+              1125
+            ],
+            [
+              1180,
+              1120
+            ]
+          ],
+          "probability": 0.78
+        },
+        {
+          "class": "board",
+          "polygon": [
+            [
+              2645,
+              940
+            ],
+            [
+              3510,
+              820
+            ],
+            [
+              3520,
+              1565
+            ],
+            [
+              2630,
+              1610
+            ]
+          ],
+          "probability": 0.81
+        },
+        {
+          "class": "cabinet",
+          "polygon": [
+            [
+              940,
+              1340
+            ],
+            [
+              1640,
+              1280
+            ],
+            [
+              1665,
+              1975
+            ],
+            [
+              950,
+              2040
+            ]
+          ],
+          "probability": 0.74
+        },
+        {
+          "class": "floor",
+          "polygon": [
+            [
+              0,
+              1660
+            ],
+            [
+              3840,
+              1600
+            ],
+            [
+              3840,
+              2880
+            ],
+            [
+              0,
+              2880
+            ]
+          ],
+          "probability": 0.86
+        },
+        {
+          "class": "table",
+          "polygon": [
+            [
+              2460,
+              1940
+            ],
+            [
+              3840,
+              1850
+            ],
+            [
+              3840,
+              2390
+            ],
+            [
+              2360,
+              2340
+            ]
+          ],
+          "probability": 0.72
+        },
+        {
+          "class": "table",
+          "polygon": [
+            [
+              0,
+              2060
+            ],
+            [
+              900,
+              2050
+            ],
+            [
+              760,
+              2550
+            ],
+            [
+              0,
+              2580
+            ]
+          ],
+          "probability": 0.7
+        },
+        {
+          "class": "chair",
+          "polygon": [
+            [
+              2205,
+              1770
+            ],
+            [
+              2465,
+              1775
+            ],
+            [
+              2520,
+              2240
+            ],
+            [
+              2130,
+              2245
+            ]
+          ],
+          "probability": 0.68
+        },
+        {
+          "class": "chair",
+          "polygon": [
+            [
+              3060,
+              1825
+            ],
+            [
+              3310,
+              1810
+            ],
+            [
+              3355,
+              2405
+            ],
+            [
+              2965,
+              2420
+            ]
+          ],
+          "probability": 0.67
+        }
+      ]
+    },
+    {
+      "id": "bangkok_traffic",
+      "name": "Traffic Street",
+      "image": "/assets/segformer/bangkok_traffic.jpg",
+      "width": 355,
+      "height": 355,
+      "miou": 0.712,
+      "classes": [
+        {
+          "id": 0,
+          "name": "road",
+          "cn": "道路",
+          "color": "#7E3F98"
+        },
+        {
+          "id": 1,
+          "name": "vehicle",
+          "cn": "车辆",
+          "color": "#2563EB"
+        },
+        {
+          "id": 2,
+          "name": "sky",
+          "cn": "天空",
+          "color": "#60A5FA"
+        },
+        {
+          "id": 3,
+          "name": "building",
+          "cn": "建筑",
+          "color": "#6B7280"
+        },
+        {
+          "id": 4,
+          "name": "traffic light",
+          "cn": "交通灯",
+          "color": "#EAB308"
+        }
+      ],
+      "regions": [
+        {
+          "class": "sky",
+          "polygon": [
+            [
+              0,
+              0
+            ],
+            [
+              355,
+              0
+            ],
+            [
+              355,
+              80
+            ],
+            [
+              0,
+              90
+            ]
+          ],
+          "probability": 0.8
+        },
+        {
+          "class": "building",
+          "polygon": [
+            [
+              0,
+              0
+            ],
+            [
+              355,
+              0
+            ],
+            [
+              355,
+              150
+            ],
+            [
+              0,
+              140
+            ]
+          ],
+          "probability": 0.75
+        },
+        {
+          "class": "road",
+          "polygon": [
+            [
+              0,
+              140
+            ],
+            [
+              355,
+              130
+            ],
+            [
+              355,
+              355
+            ],
+            [
+              0,
+              355
+            ]
+          ],
+          "probability": 0.84
+        },
+        {
+          "class": "vehicle",
+          "polygon": [
+            [
+              0,
+              180
+            ],
+            [
+              110,
+              170
+            ],
+            [
+              115,
+              355
+            ],
+            [
+              0,
+              355
+            ]
+          ],
+          "probability": 0.78
+        },
+        {
+          "class": "vehicle",
+          "polygon": [
+            [
+              130,
+              190
+            ],
+            [
+              270,
+              180
+            ],
+            [
+              280,
+              310
+            ],
+            [
+              125,
+              320
+            ]
+          ],
+          "probability": 0.76
+        },
+        {
+          "class": "vehicle",
+          "polygon": [
+            [
+              240,
+              120
+            ],
+            [
+              340,
+              115
+            ],
+            [
+              350,
+              230
+            ],
+            [
+              245,
+              240
+            ]
+          ],
+          "probability": 0.72
+        },
+        {
+          "class": "traffic light",
+          "polygon": [
+            [
+              300,
+              60
+            ],
+            [
+              340,
+              55
+            ],
+            [
+              345,
+              125
+            ],
+            [
+              295,
+              125
+            ]
+          ],
+          "probability": 0.68
+        }
+      ]
+    },
+    {
+      "id": "classroom_students",
+      "name": "Classroom Students",
+      "image": "/assets/segformer/classroom_students.jpg",
+      "width": 1200,
+      "height": 800,
+      "miou": 0.738,
+      "classes": [
+        {
+          "id": 0,
+          "name": "floor",
+          "cn": "地面",
+          "color": "#A16207"
+        },
+        {
+          "id": 1,
+          "name": "wall",
+          "cn": "墙面",
+          "color": "#93C5FD"
+        },
+        {
+          "id": 2,
+          "name": "person",
+          "cn": "人",
+          "color": "#EF4444"
+        },
+        {
+          "id": 3,
+          "name": "desk",
+          "cn": "桌子",
+          "color": "#F59E0B"
+        },
+        {
+          "id": 4,
+          "name": "chair",
+          "cn": "椅子",
+          "color": "#22C55E"
+        },
+        {
+          "id": 5,
+          "name": "board",
+          "cn": "白板",
+          "color": "#E5E7EB"
+        }
+      ],
+      "regions": [
+        {
+          "class": "wall",
+          "polygon": [
+            [
+              0,
+              0
+            ],
+            [
+              1200,
+              0
+            ],
+            [
+              1200,
+              180
+            ],
+            [
+              0,
+              160
+            ]
+          ],
+          "probability": 0.82
+        },
+        {
+          "class": "board",
+          "polygon": [
+            [
+              0,
+              0
+            ],
+            [
+              140,
+              0
+            ],
+            [
+              130,
+              320
+            ],
+            [
+              0,
+              330
+            ]
+          ],
+          "probability": 0.77
+        },
+        {
+          "class": "floor",
+          "polygon": [
+            [
+              0,
+              480
+            ],
+            [
+              1200,
+              470
+            ],
+            [
+              1200,
+              800
+            ],
+            [
+              0,
+              800
+            ]
+          ],
+          "probability": 0.85
+        },
+        {
+          "class": "desk",
+          "polygon": [
+            [
+              370,
+              550
+            ],
+            [
+              705,
+              550
+            ],
+            [
+              705,
+              785
+            ],
+            [
+              370,
+              785
+            ]
+          ],
+          "probability": 0.74
+        },
+        {
+          "class": "chair",
+          "polygon": [
+            [
+              960,
+              505
+            ],
+            [
+              1128,
+              505
+            ],
+            [
+              1128,
+              785
+            ],
+            [
+              960,
+              785
+            ]
+          ],
+          "probability": 0.71
+        },
+        {
+          "class": "person",
+          "polygon": [
+            [
+              545,
+              255
+            ],
+            [
+              610,
+              255
+            ],
+            [
+              615,
+              410
+            ],
+            [
+              540,
+              410
+            ]
+          ],
+          "probability": 0.89
+        },
+        {
+          "class": "person",
+          "polygon": [
+            [
+              1020,
+              372
+            ],
+            [
+              1120,
+              372
+            ],
+            [
+              1120,
+              672
+            ],
+            [
+              1020,
+              672
+            ]
+          ],
+          "probability": 0.87
+        },
+        {
+          "class": "person",
+          "polygon": [
+            [
+              210,
+              492
+            ],
+            [
+              365,
+              492
+            ],
+            [
+              365,
+              790
+            ],
+            [
+              210,
+              790
+            ]
+          ],
+          "probability": 0.85
+        }
+      ]
+    }
+  ]
+}

@@ -6,15 +6,25 @@
 
 from typing import Any
 
+from app.datasets.base import BaseDataset
+from app.datasets.registry import dataset_registry
 from app.models.base import BaseModelHandler
 from app.models.bow import BoWHandler
 from app.models.catalog import LATEST_MODELS
+from app.models.clip_dual_encoder import CLIP_TRAINABLE, ClipDualEncoderHandler
+from app.models.dcgan_ft import DCGAN_TRAINABLE, DcganHandler
+from app.models.diffusion_tiny import DIFFUSION_TRAINABLE, DiffusionTinyHandler
 from app.models.kmeans import KMeansHandler
 from app.models.lenet5 import LeNet5Handler
 from app.models.modern_backbones import MODERN_TRAINABLE, ModernBackboneHandler
+from app.models.pose_heatmap import POSE_TRAINABLE, PoseHeatmapHandler
 from app.models.registry import model_registry
+from app.models.segformer_ft import SEGFORMER_TRAINABLE, SegFormerLiteHandler
+from app.models.sam_decoder_ft import SAM_PROMPT_TRAINABLE, SamPromptHandler
 from app.models.svm import SVMHandler
+from app.models.yolo_head_ft import YOLO_TRAINABLE, YoloLiteHandler
 from app.schemas.common import ParamOption, ParamSpec
+from app.schemas.dataset import DatasetMeta
 from app.schemas.model import MetricEntry, ModelMeta, PreprocessSpec
 
 # ImageNet 标准预处理，供预训练分类模型复用
@@ -337,6 +347,13 @@ _MODELS = [
 # 2022–2025 年最新视觉模型：以模型卡形式登记，提供论文与官方代码入口
 _MODELS.extend(LATEST_MODELS)
 _MODELS.extend(MODERN_TRAINABLE)
+_MODELS.extend(SEGFORMER_TRAINABLE)
+_MODELS.extend(YOLO_TRAINABLE)
+_MODELS.extend(SAM_PROMPT_TRAINABLE)
+_MODELS.extend(CLIP_TRAINABLE)
+_MODELS.extend(POSE_TRAINABLE)
+_MODELS.extend(DCGAN_TRAINABLE)
+_MODELS.extend(DIFFUSION_TRAINABLE)
 
 # 已实现算法的模型：其余仍使用占位实现，前端依据 implemented 字段提示“待接入”
 _IMPLEMENTED = {
@@ -346,6 +363,26 @@ _IMPLEMENTED = {
     "bow": BoWHandler,
 }
 _IMPLEMENTED.update({meta.id: ModernBackboneHandler for meta in MODERN_TRAINABLE})
+_IMPLEMENTED.update({meta.id: SegFormerLiteHandler for meta in SEGFORMER_TRAINABLE})
+_IMPLEMENTED.update({meta.id: YoloLiteHandler for meta in YOLO_TRAINABLE})
+_IMPLEMENTED.update({meta.id: SamPromptHandler for meta in SAM_PROMPT_TRAINABLE})
+_IMPLEMENTED.update({meta.id: ClipDualEncoderHandler for meta in CLIP_TRAINABLE})
+_IMPLEMENTED.update({meta.id: PoseHeatmapHandler for meta in POSE_TRAINABLE})
+_IMPLEMENTED.update({meta.id: DcganHandler for meta in DCGAN_TRAINABLE})
+_IMPLEMENTED.update({meta.id: DiffusionTinyHandler for meta in DIFFUSION_TRAINABLE})
+
+_DIFFUSION_DATASET = DatasetMeta(
+    id="synth_shapes_diffusion",
+    name="合成几何扩散生成集（64×64）",
+    chapter="ch11",
+    task="图像生成",
+    modality="RGB 图像 64×64",
+    description="深色背景上的圆形、矩形或三角形，内存生成 512 张训练图与 64 张固定验证图，用于轻量 DDPM 噪声预测训练与 DDIM 逐轮采样回放。",
+    class_names=["circle", "square", "triangle"],
+    sample_count=576,
+    source="NumPy / PIL 内存程序化合成（diffusion_tiny.py，固定种子）",
+)
+dataset_registry.register(BaseDataset(_DIFFUSION_DATASET))
 
 for _meta in _MODELS:
     _handler = _IMPLEMENTED.get(_meta.id, PlaceholderModel)

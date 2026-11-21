@@ -256,6 +256,41 @@ details[open] summary svg.chevron {
   background: linear-gradient(180deg, #3385fb, #8b5cf6);
 }
 
+/* ---------- 学习路径地图 ---------- */
+
+@keyframes path-node-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.path-node {
+  animation: path-node-in 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(var(--reveal, 0) * 55ms);
+}
+
+@keyframes path-dash-flow {
+  to {
+    stroke-dashoffset: -28;
+  }
+}
+
+.path-route-active {
+  animation: path-dash-flow 1.4s linear infinite;
+}
+
+.scrollbar-none {
+  scrollbar-width: none;
+}
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+
 /* ---------- reduce-motion ---------- */
 
 @media (prefers-reduced-motion: reduce) {

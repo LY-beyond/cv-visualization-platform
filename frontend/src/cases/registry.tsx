@@ -16,6 +16,23 @@ import {
   YoloDecodeLab,
 } from "./frontend/LabCases";
 import LenetCase from "./frontend/LenetCase";
+import SegformerLab from "./frontend/SegformerLab";
+import YoloLab from "./frontend/YoloLab";
+import SamLab from "./frontend/SamLab";
+import ClipLab from "./frontend/ClipLab";
+import GanLab from "./frontend/GanLab";
+import PoseLab from "./frontend/PoseLab";
+import InstanceSegLab from "./frontend/InstanceSegLab";
+import VlmLab from "./frontend/VlmLab";
+import DiffusionLab from "./frontend/DiffusionLab";
+import FlowConstraintLab from "./frontend/FlowConstraintLab";
+import CameraModelLab from "./frontend/CameraModelLab";
+import ProjectionMatrixLab from "./frontend/ProjectionMatrixLab";
+import VitLab from "./frontend/VitLab";
+import DinoLab from "./frontend/DinoLab";
+import ClassificationOnnxLab from "./frontend/ClassificationOnnxLab";
+import PixelZoomLab from "./frontend/PixelZoomLab";
+import MultimodalFusionLab from "./frontend/MultimodalFusionLab";
 
 export type CaseComponent = ComponentType<{ meta: CaseMeta }>;
 
@@ -43,6 +60,23 @@ const registry: Record<string, CaseComponent> = {
   distance_match: DistanceMatch,
   onnx_detect: OnnxDetectCase,
   onnx_segment: OnnxSegmentCase,
+  segformer_infer: SegformerLab,
+  yolo_infer: YoloLab,
+  sam_prompt: SamLab,
+  instance_seg: InstanceSegLab,
+  vlm_lab: VlmLab,
+  diffusion_lab: DiffusionLab,
+  flow_constraint: FlowConstraintLab,
+  camera_model: CameraModelLab,
+  projection_matrix: ProjectionMatrixLab,
+  vit_lab: VitLab,
+  dino_lab: DinoLab,
+  classification_onnx: ClassificationOnnxLab,
+  pixel_zoom: PixelZoomLab,
+  multimodal_fusion: MultimodalFusionLab,
+  clip_alignment: ClipLab,
+  pose_lab: PoseLab,
+  gan_lab: GanLab,
   "lab3-bow-explorer": BowExplorer,
   "lab3-lenet-draw": LenetCase,
   "lab4-slic-player": SlicIterationCase,

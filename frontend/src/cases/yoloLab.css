@@ -1,0 +1,406 @@
+/* YOLO 检测实验室：在 segformerLab.css 的 .sem-* 基础上补充检测专用样式。 */
+
+.yolo-lab .sem-canvas-wrap {
+  min-height: 360px;
+}
+
+.yolo-mini {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: grid;
+  gap: 4px;
+  padding: 6px;
+  border-radius: 10px;
+  background: rgba(9, 17, 32, 0.82);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  backdrop-filter: blur(6px);
+  pointer-events: none;
+}
+
+.yolo-mini canvas {
+  width: 132px;
+  height: 132px;
+  border-radius: 6px;
+  display: block;
+}
+
+.yolo-mini small {
+  font-size: 9px;
+  color: #cbd5e1;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.yolo-observer {
+  display: grid;
+  gap: 10px;
+}
+
+.yolo-block-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: var(--sem-muted);
+}
+
+.yolo-bars {
+  display: grid;
+  gap: 5px;
+}
+
+.yolo-bar {
+  display: grid;
+  grid-template-columns: 62px minmax(0, 1fr) 24px;
+  align-items: center;
+  gap: 6px;
+  font-size: 10px;
+}
+
+.yolo-bar span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--sem-muted);
+}
+
+.yolo-bar i {
+  display: block;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--sem-surface-2);
+  overflow: hidden;
+}
+
+.yolo-bar i b {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+}
+
+.yolo-bar strong {
+  font-size: 10px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.yolo-hist {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 56px;
+  padding: 4px 2px 0;
+  border-bottom: 1px solid var(--sem-border);
+}
+
+.yolo-hist i {
+  flex: 1;
+  min-height: 2px;
+  border-radius: 3px 3px 0 0;
+  background: linear-gradient(180deg, #38bdf8, #2563eb);
+}
+
+.yolo-hist-axis {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 3px;
+  font-size: 9px;
+  color: var(--sem-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.yolo-tensor-list {
+  display: grid;
+  gap: 4px;
+}
+
+.yolo-tensor-list div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: var(--sem-surface-2);
+  font-size: 10px;
+}
+
+.yolo-tensor-list span {
+  color: var(--sem-muted);
+}
+
+.yolo-tensor-list strong {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+}
+
+.yolo-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.yolo-table th {
+  padding: 4px 5px;
+  text-align: left;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  color: var(--sem-muted);
+  border-bottom: 1px solid var(--sem-border);
+}
+
+.yolo-table td {
+  padding: 4px 5px;
+  border-bottom: 1px dashed var(--sem-border);
+  white-space: nowrap;
+}
+
+.yolo-table tr:last-child td {
+  border-bottom: 0;
+}
+
+.yolo-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 9px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+
+.yolo-state--kept {
+  background: rgba(34, 197, 94, 0.14);
+  color: #16a34a;
+}
+
+.yolo-state--drop {
+  background: rgba(239, 68, 68, 0.14);
+  color: #dc2626;
+}
+
+.yolo-life {
+  display: grid;
+  gap: 4px;
+  max-height: 168px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.yolo-life-row {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 7px;
+  background: var(--sem-surface-2);
+  font-size: 10px;
+  animation: yolo-life-in 0.32s ease both;
+}
+
+.yolo-life-row.is-drop {
+  opacity: 0.55;
+}
+
+.yolo-life-row i {
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+}
+
+.yolo-life-row span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.yolo-life-row strong {
+  font-variant-numeric: tabular-nums;
+  font-size: 9.5px;
+}
+
+.yolo-life-row em {
+  font-style: normal;
+  font-size: 9px;
+  color: var(--sem-muted);
+}
+
+@keyframes yolo-life-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.yolo-errors {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.yolo-err-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.yolo-err {
+  display: grid;
+  gap: 4px;
+  padding: 9px 10px;
+  border-radius: 12px;
+  border: 1px dashed var(--sem-border);
+  background: var(--sem-surface-2);
+}
+
+.yolo-err b {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+}
+
+.yolo-err b span {
+  font-size: 9px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+
+.yolo-err--miss b span {
+  background: rgba(249, 115, 22, 0.16);
+  color: #ea580c;
+}
+
+.yolo-err--false b span {
+  background: rgba(168, 85, 247, 0.16);
+  color: #9333ea;
+}
+
+.yolo-err p {
+  margin: 0;
+  font-size: 10px;
+  line-height: 1.5;
+  color: var(--sem-muted);
+}
+
+.yolo-err button {
+  justify-self: start;
+  border: 0;
+  background: none;
+  padding: 0;
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--sem-accent);
+  cursor: pointer;
+}
+
+.yolo-rcnn-steps {
+  display: grid;
+  gap: 5px;
+}
+
+.yolo-rcnn-step {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 9px;
+  border: 1px solid var(--sem-border);
+  background: var(--sem-surface-2);
+  font-size: 10px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.yolo-rcnn-step.is-active {
+  border-color: var(--sem-accent);
+  background: var(--sem-accent-soft);
+}
+
+.yolo-rcnn-step > span {
+  display: grid;
+  place-items: center;
+  height: 18px;
+  width: 18px;
+  border-radius: 6px;
+  background: var(--sem-border);
+  font-size: 9px;
+  font-weight: 800;
+}
+
+.yolo-rcnn-step strong {
+  display: block;
+  font-size: 10.5px;
+}
+
+.yolo-rcnn-step em {
+  display: block;
+  margin-top: 1px;
+  font-style: normal;
+  font-size: 9px;
+  line-height: 1.45;
+  color: var(--sem-muted);
+}
+
+.yolo-roi-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 3px;
+}
+
+.yolo-roi-grid b {
+  display: grid;
+  place-items: center;
+  padding: 6px 0;
+  border-radius: 5px;
+  background: var(--sem-surface-2);
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+}
+
+.yolo-note-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.yolo-note-list li {
+  display: grid;
+  gap: 2px;
+  padding: 7px 8px;
+  border-radius: 9px;
+  background: var(--sem-surface-2);
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.yolo-note-list b {
+  font-size: 10.5px;
+}
+
+.yolo-note-list span {
+  color: var(--sem-muted);
+}
+
+@media (max-width: 980px) {
+  .yolo-err-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .yolo-mini {
+    display: none;
+  }
+}

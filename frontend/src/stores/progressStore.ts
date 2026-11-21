@@ -10,16 +10,23 @@ export interface ProgressState {
   visitedCases: string[];
   completedLevels: string[];
   visitedLabs: string[];
+  visitedChapters: string[];
   lastCase?: { chapterId: string; caseId: string; at: number };
 }
 
 interface ProgressActions {
   visitCase: (chapterId: string, caseId: string) => void;
   visitLab: (labId: string) => void;
+  visitChapter: (chapterId: string) => void;
   reset: () => void;
 }
 
-const emptyState: ProgressState = { visitedCases: [], completedLevels: [], visitedLabs: [] };
+const emptyState: ProgressState = {
+  visitedCases: [],
+  completedLevels: [],
+  visitedLabs: [],
+  visitedChapters: [],
+};
 
 function loadState(): ProgressState {
   try {
@@ -30,6 +37,7 @@ function loadState(): ProgressState {
       visitedCases: Array.isArray(parsed.visitedCases) ? parsed.visitedCases.map(String) : [],
       completedLevels: Array.isArray(parsed.completedLevels) ? parsed.completedLevels.map(String) : [],
       visitedLabs: Array.isArray(parsed.visitedLabs) ? parsed.visitedLabs.map(String) : [],
+      visitedChapters: Array.isArray(parsed.visitedChapters) ? parsed.visitedChapters.map(String) : [],
       lastCase:
         parsed.lastCase && parsed.lastCase.caseId
           ? {
@@ -70,6 +78,7 @@ export const useProgressStore = create<ProgressState & ProgressActions>((set, ge
       visitedCases: visited,
       completedLevels: computeCompleted(visited),
       visitedLabs: previous.visitedLabs,
+      visitedChapters: previous.visitedChapters,
       lastCase: { chapterId, caseId, at: Date.now() },
     };
     saveState(next);
@@ -79,6 +88,16 @@ export const useProgressStore = create<ProgressState & ProgressActions>((set, ge
     const previous = get();
     if (previous.visitedLabs.includes(labId)) return;
     const next: ProgressState = { ...previous, visitedLabs: [...previous.visitedLabs, labId] };
+    saveState(next);
+    set(next);
+  },
+  visitChapter: (chapterId) => {
+    const previous = get();
+    if (previous.visitedChapters.includes(chapterId)) return;
+    const next: ProgressState = {
+      ...previous,
+      visitedChapters: [...previous.visitedChapters, chapterId],
+    };
     saveState(next);
     set(next);
   },

@@ -2,6 +2,7 @@
 
 import type {
   ApiResponse,
+  AssistantStatus,
   CaseMeta,
   CaseOutput,
   CaseRequest,
@@ -12,6 +13,8 @@ import type {
   MetricPoint,
   ModelMeta,
   SampleList,
+  ScriptRequest,
+  ScriptResult,
   TrainRequest,
   TrainTaskInfo,
 } from "./types";
@@ -105,5 +108,13 @@ export const api = {
         `/training/tasks/${id}/history`,
       ),
     eventsUrl: (id: string) => `${API_BASE}/training/tasks/${id}/events`,
+  },
+  assistant: {
+    status: () => request<AssistantStatus>("/assistant/status"),
+    script: (payload: ScriptRequest) =>
+      request<ScriptResult>("/assistant/script", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }),
   },
 };

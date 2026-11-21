@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import type { DatasetMeta, ModelMeta, ParamSpec, TrainTaskInfo } from "../api/types";
 import { useTaskStore } from "../stores/taskStore";
@@ -58,12 +58,27 @@ export default function TrainingPanel({
   useEffect(() => {
     const next = available.find((model) => model.id === modelId) ?? available[0] ?? null;
     setModelId(next?.id ?? "");
-  }, [datasetId]);
+  }, [datasetId, models]);
 
   useEffect(() => {
     const model = available.find((item) => item.id === modelId) ?? null;
     setParams(initialParams(model?.hyperparams ?? []));
   }, [modelId]);
+
+  // 全局最近一次任务可能属于别的章节；切到本章时优先回放同数据集/同模型的任务
+  const relatedTasks = tasks.filter(
+    (item) => item.model_id === modelId || (datasetId ? item.dataset_id === datasetId : false),
+  );
+  const autoSelected = useRef<string | null>(null);
+  useEffect(() => {
+    if (!datasetId) return;
+    const belongs = current && (current.model_id === modelId || current.dataset_id === datasetId);
+    if (belongs) return;
+    const candidate = relatedTasks[0];
+    if (!candidate || autoSelected.current === candidate.id) return;
+    autoSelected.current = candidate.id;
+    void select(candidate.id);
+  }, [datasetId, modelId, current, select, relatedTasks]);
 
   if (trainable.length === 0) {
     return (
@@ -239,11 +254,11 @@ export default function TrainingPanel({
         </p>
       )}
 
-      {tasks.length > 0 && (
+      {relatedTasks.length > 0 && (
         <div>
           <p className="mb-2 text-xs font-semibold text-slate-500 dark:text-slate-400">训练记录</p>
           <div className="flex flex-wrap gap-2">
-            {tasks.slice(0, 6).map((item) => (
+            {relatedTasks.slice(0, 6).map((item) => (
               <button
                 key={item.id}
                 type="button"

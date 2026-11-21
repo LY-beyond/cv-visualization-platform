@@ -6,10 +6,11 @@ export type ThemeMode = "light" | "dark";
 
 const STORAGE_KEY = "cv-platform-theme";
 
+/** 首次访问默认亮色，之后沿用用户上次的选择。 */
 function readInitialTheme(): ThemeMode {
   const saved = window.localStorage.getItem(STORAGE_KEY);
   if (saved === "light" || saved === "dark") return saved;
-  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  return "light";
 }
 
 function applyTheme(theme: ThemeMode): void {

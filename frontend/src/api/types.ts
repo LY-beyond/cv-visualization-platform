@@ -160,6 +160,18 @@ export interface MetricPoint {
   accuracy?: number | null;
   val_loss?: number | null;
   val_accuracy?: number | null;
+  miou?: number | null;
+  loss_box?: number | null;
+  loss_cls?: number | null;
+  precision?: number | null;
+  recall?: number | null;
+  map50?: number | null;
+  loss_g?: number | null;
+  loss_d?: number | null;
+  d_real?: number | null;
+  d_fake?: number | null;
+  pck?: number | null;
+  visuals?: Record<string, unknown>;
 }
 
 export interface ErrorSample {
@@ -174,6 +186,10 @@ export interface EvaluationResult {
   task_id: string;
   accuracy?: number | null;
   top5_accuracy?: number | null;
+  map50?: number | null;
+  pck?: number | null;
+  precision?: number | null;
+  recall?: number | null;
   confusion_matrix: number[][];
   class_names: string[];
   error_samples: ErrorSample[];
@@ -190,4 +206,32 @@ export interface ComparisonItem {
   confusion_matrix: number[][];
   class_names: string[];
   finished_at?: string | null;
+}
+
+export interface AssistantStepPayload {
+  title?: string;
+  description?: string;
+  formula?: string;
+}
+
+export interface ScriptRequest {
+  chapter_title: string;
+  case_id: string;
+  case_name: string;
+  params: Record<string, unknown>;
+  metrics: Record<string, unknown>;
+  steps: AssistantStepPayload[];
+  offline_draft: string;
+}
+
+export interface ScriptResult {
+  script: string;
+  source: "llm" | "offline";
+  model: string;
+  message: string;
+}
+
+export interface AssistantStatus {
+  configured: boolean;
+  model: string;
 }

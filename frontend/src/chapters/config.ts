@@ -24,6 +24,45 @@ export interface FigureRef {
   caption: string;
 }
 
+/** 模块内的固定学习步骤，决定子路由与子导航顺序。 */
+export type ChapterStepKey = "concept" | "mechanism" | "lab" | "train";
+
+export interface ChapterStepMeta {
+  key: ChapterStepKey;
+  label: string;
+  /** 页面标题旁的状态徽标，沿用参考站的语义划分。 */
+  badge: string;
+  /** 子页顶部固定展示的“这一步在干什么”。 */
+  goal: string;
+}
+
+export const chapterStepMeta: Record<ChapterStepKey, ChapterStepMeta> = {
+  concept: {
+    key: "concept",
+    label: "概念与公式",
+    badge: "概念建立",
+    goal: "先弄清这一章要解决什么问题，以及用哪些公式描述它。",
+  },
+  mechanism: {
+    key: "mechanism",
+    label: "算法拆解",
+    badge: "机制拆解",
+    goal: "拆开算法内部：看结构图，弄清输入如何一步步变成输出。",
+  },
+  lab: {
+    key: "lab",
+    label: "交互实验",
+    badge: "真实推理",
+    goal: "动手跑一个真实案例：换输入、调参数，观察结果怎么变。",
+  },
+  train: {
+    key: "train",
+    label: "训练与结果",
+    badge: "可训练",
+    goal: "自己训练一次：看曲线、看逐轮样例，再横向比较不同模型。",
+  },
+};
+
 export interface ChapterConfig {
   id: string;
   order: string;
@@ -31,6 +70,10 @@ export interface ChapterConfig {
   subtitle: string;
   description: string;
   status: "active" | "planned";
+  /** 本章实际具备的步骤；缺省表示只有概念与交互实验。 */
+  steps?: ChapterStepKey[];
+  /** 前置模块 id，用于首页与模块页提示学习顺序。 */
+  requires?: string[];
   knowledge: KnowledgeBlock[];
   formulas?: FormulaBlock[];
   table?: CompareTable;
@@ -41,6 +84,8 @@ export const chapters: ChapterConfig[] = [
   {
     id: "ch1",
     order: "01",
+    steps: ["concept", "mechanism", "lab"],
+    requires: [],
     title: "计算机视觉概述",
     subtitle: "定义、发展脉络与研究版图",
     description:
@@ -91,6 +136,8 @@ export const chapters: ChapterConfig[] = [
   {
     id: "ch2",
     order: "02",
+    steps: ["concept", "mechanism", "lab"],
+    requires: ["ch1"],
     title: "基础知识",
     subtitle: "数字图像、成像模型与传统特征",
     description:
@@ -176,6 +223,8 @@ export const chapters: ChapterConfig[] = [
   {
     id: "ch2-stitch",
     order: "02+",
+    steps: ["concept", "mechanism", "lab"],
+    requires: ["ch2"],
     title: "特征点匹配与图像拼接",
     subtitle: "变换矩阵、RANSAC 与全景融合",
     description:
@@ -237,6 +286,8 @@ export const chapters: ChapterConfig[] = [
   {
     id: "ch3",
     order: "03",
+    steps: ["concept", "mechanism", "lab", "train"],
+    requires: ["ch2"],
     title: "图像分类",
     subtitle: "BoW 传统流程与 CNN 谱系",
     description:
@@ -306,6 +357,8 @@ export const chapters: ChapterConfig[] = [
   {
     id: "ch4",
     order: "04",
+    steps: ["concept", "mechanism", "lab", "train"],
+    requires: ["ch3"],
     title: "图像语义分割",
     subtitle: "像素级密集预测",
     description:
@@ -375,6 +428,8 @@ export const chapters: ChapterConfig[] = [
   {
     id: "ch5",
     order: "05",
+    steps: ["concept", "mechanism", "lab", "train"],
+    requires: ["ch3", "ch4"],
     title: "目标检测",
     subtitle: "从候选框到单阶段预测",
     description:
@@ -454,6 +509,8 @@ export const chapters: ChapterConfig[] = [
   {
     id: "ch6",
     order: "06",
+    steps: ["concept", "mechanism", "lab"],
+    requires: ["ch3"],
     title: "识别",
     subtitle: "生物特征与深度人脸识别",
     description:
@@ -522,6 +579,8 @@ export const chapters: ChapterConfig[] = [
   {
     id: "ch7",
     order: "07",
+    steps: ["concept", "lab"],
+    requires: ["ch2", "ch3"],
     title: "目标跟踪",
     subtitle: "从卡尔曼滤波到多目标关联",
     description:
@@ -587,6 +646,8 @@ export const chapters: ChapterConfig[] = [
   {
     id: "ch8",
     order: "08",
+    steps: ["concept", "lab"],
+    requires: ["ch2", "ch2-stitch"],
     title: "多目视觉",
     subtitle: "双目几何与深度估计",
     description:
@@ -651,6 +712,8 @@ export const chapters: ChapterConfig[] = [
   {
     id: "ch9",
     order: "09",
+    steps: ["concept", "lab", "train"],
+    requires: ["ch3"],
     title: "视觉问答",
     subtitle: "图文对齐与多模态推理",
     description:
@@ -713,6 +776,140 @@ export const chapters: ChapterConfig[] = [
       ],
     },
   },
+  {
+    id: "ch10",
+    order: "10",
+    steps: ["concept", "lab", "train"],
+    requires: ["ch3", "ch4"],
+    title: "人体姿态估计",
+    subtitle: "从热图到骨架的关键点检测",
+    description:
+      "在图像或视频中定位人体关键点并连成骨架：先预测每个关键点的热图，再取峰值得到坐标，最后按人体拓扑连线；本节同时演示实时多人姿态与动作识别链路。",
+    status: "active",
+    knowledge: [
+      {
+        title: "任务与表示",
+        points: [
+          "自顶向下：先检测人体框，再在每个人体框内回归关键点，精度高但速度受人数影响。",
+          "自底向上：先预测所有人的关键点，再用分组算法组装成个体，速度与人数弱相关。",
+          "COCO 17 关键点：鼻、双眼、双耳、双肩、双肘、双腕、双髋、双膝、双踝。",
+        ],
+      },
+      {
+        title: "热图回归与解码",
+        points: [
+          "网络为每个关键点输出一张低分辨率概率图，峰值位置即关键点位置。",
+          "推理链：图像缩放 → 主干特征 → 热图/偏移 → 峰值解码 → 骨架连线。",
+          "亚像素解码：在峰值附近做加权质心或偏移回归，可减小量化误差。",
+        ],
+      },
+      {
+        title: "实时模型与动作识别",
+        points: [
+          "MoveNet 用轻量主干输出 17 个关键点，Thunder 精度更高、Lightning 速度更快。",
+          "MultiPose 在同一次前向中输出最多 6 人，适合课堂与移动端演示。",
+          "动作识别把一段姿态序列归一化成 14 维特征，再用小型分类器输出动作概率。",
+        ],
+      },
+    ],
+    formulas: [
+      {
+        name: "热图目标",
+        expression: "H_k(x, y) = exp(−((x−x_k)² + (y−y_k)²) / (2σ²))",
+        latex: "H_k(x,y) = \\exp\\!\\left(-\\frac{(x-x_k)^2+(y-y_k)^2}{2\\sigma^2}\\right)",
+        note: "以真实关键点为中心构造高斯热图，作为逐像素回归目标。",
+      },
+      {
+        name: "关键点解码",
+        expression: "(x̂_k, ŷ_k) = argmax_{x,y} H_k(x, y)",
+        latex: "(\\hat{x}_k,\\hat{y}_k) = \\arg\\max_{x,y} H_k(x,y)",
+        note: "取热图峰值得到关键点坐标，再按输入缩放比例映射回原图。",
+      },
+      {
+        name: "PCK@0.2",
+        expression: "PCK = (1/K) Σ_k 1[ ||p̂_k − p_k|| ≤ 0.2·s ]",
+        latex: "\\text{PCK} = \\frac{1}{K}\\sum_k \\mathbf{1}\\left[\\lVert \\hat{p}_k-p_k\\rVert \\le 0.2\\,s\\right]",
+        note: "预测点与真值点距离不超过图像短边的 20% 即判为正确。",
+      },
+    ],
+    table: {
+      title: "姿态估计方法对比",
+      columns: ["方法", "检测范式", "输出", "特点"],
+      rows: [
+        ["OpenPose", "自底向上", "PAF + 热图", "多人实时，分组复杂"],
+        ["HRNet", "自顶向下", "高分辨率热图", "精度高，计算量大"],
+        ["MoveNet SinglePose", "自顶向下", "17 关键点", "单人实时，适合浏览器"],
+        ["MoveNet MultiPose", "自底向上", "最多 6 人关键点", "一次前向多人，移动端友好"],
+      ],
+    },
+  },
+  {
+    id: "ch11",
+    order: "11",
+    steps: ["concept", "lab", "train"],
+    requires: ["ch3"],
+    title: "生成模型",
+    subtitle: "从潜变量到图像的对抗生成",
+    description:
+      "学习如何让网络“画”出图像：生成器把低维随机向量映射为图像，判别器判断真假，两者交替训练；本节以 DCGAN 为主线，观察逐轮样本、loss 变化与模式坍塌。",
+    status: "active",
+    knowledge: [
+      {
+        title: "生成模型谱系",
+        points: [
+          "自编码器与 VAE：学习潜变量分布，重建图像但容易模糊。",
+          "GAN：生成器与判别器对抗，样本锐利，但训练不稳定。",
+          "扩散模型：从噪声逐步去噪生成，质量高、采样慢。",
+        ],
+      },
+      {
+        title: "GAN 的训练博弈",
+        points: [
+          "生成器 G 把潜变量 z 映射为假样本，目标是骗过判别器 D。",
+          "判别器 D 判断输入来自真实数据还是 G，目标是尽量分对。",
+          "理想平衡点：D 无法区分真假（输出概率约 0.5），此时 G 学到数据分布。",
+        ],
+      },
+      {
+        title: "实践要点",
+        points: [
+          "DCGAN 用转置卷积生成、卷积判别，配合 BatchNorm 与 LeakyReLU 稳定训练。",
+          "潜变量插值可观察语义渐变；固定噪声逐轮回放可观察生成质量提升。",
+          "模式坍塌：G 只生成少数样本骗过 D，表现为网格中图像高度相似。",
+        ],
+      },
+    ],
+    formulas: [
+      {
+        name: "极小极大目标",
+        expression: "min_G max_D E_x[log D(x)] + E_z[log(1 − D(G(z)))]",
+        latex: "\\min_G\\max_D\\; \\mathbb{E}_x[\\log D(x)] + \\mathbb{E}_z[\\log(1-D(G(z)))]",
+        note: "D 最大化真假区分能力，G 最小化被识破的概率。",
+      },
+      {
+        name: "生成器损失（非饱和形式）",
+        expression: "L_G = −E_z[log D(G(z))]",
+        latex: "L_G = -\\mathbb{E}_z[\\log D(G(z))]",
+        note: "训练初期梯度更稳定，避免 log(1−D) 饱和导致 G 学不动。",
+      },
+      {
+        name: "转置卷积输出尺寸",
+        expression: "H_out = (H_in − 1)·s − 2p + k",
+        latex: "H_{\\text{out}} = (H_{\\text{in}}-1)s - 2p + k",
+        note: "k=4、s=2、p=1 时尺寸翻倍，是 DCGAN 逐层放大的常用配置。",
+      },
+    ],
+    table: {
+      title: "生成模型对比",
+      columns: ["模型", "核心机制", "样本质量", "训练稳定性", "采样速度"],
+      rows: [
+        ["VAE", "变分下界 + 重建", "偏模糊", "稳定", "快"],
+        ["GAN / DCGAN", "生成器与判别器对抗", "锐利", "不稳定", "一次前向"],
+        ["StyleGAN", "风格调制 + 渐进生长", "高分辨率逼真", "较难", "一次前向"],
+        ["扩散模型", "逐步去噪", "很高", "较稳定", "慢（多步）"],
+      ],
+    },
+  },
 ];
 
 export const activeChapters = chapters.filter((chapter) => chapter.status === "active");
@@ -720,4 +917,10 @@ export const plannedChapters = chapters.filter((chapter) => chapter.status === "
 
 export function findChapter(id: string | undefined): ChapterConfig | undefined {
   return chapters.find((chapter) => chapter.id === id);
+}
+
+/** 已实现章节实际具备的步骤，默认只保留概念与交互实验。 */
+export function chapterSteps(chapter: ChapterConfig): ChapterStepMeta[] {
+  const keys = chapter.steps ?? ["concept", "lab"];
+  return keys.map((key) => chapterStepMeta[key]);
 }

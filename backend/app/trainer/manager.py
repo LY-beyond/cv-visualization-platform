@@ -9,7 +9,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from app.core.config import RESULTS_DIR
-from app.core.paths import result_dir
+from app.core.paths import bind_current_task, result_dir, unbind_current_task
 from app.datasets.registry import dataset_registry
 from app.models.registry import model_registry
 from app.schemas.training import EvaluationResult, MetricPoint, TaskState, TrainEvent, TrainTaskInfo
@@ -162,11 +162,16 @@ class TaskManager:
         task.started_at = _now()
         # 轮数由 Handler 决定：聚类按迭代轮数、两阶段流程按阶段数，避免进度溢出
         task.total_epochs = handler.epochs_for(task.hyperparams)
+        token = bind_current_task(task.id)
         self._emit(task, "state", "训练开始", {"state": task.state})
 
         def on_metric(point: MetricPoint) -> None:
             task.current_epoch = point.epoch
             task.progress = round(min(point.epoch / max(task.total_epochs, 1), 1.0), 3)
+            # Handler 落盘的样例产物补上可访问 URL，前端可下载原始 PNG
+            sample_file = point.visuals.get("sample_file") if point.visuals else None
+            if isinstance(sample_file, str):
+                point.visuals["sample_url"] = f"/training/tasks/{task.id}/artifacts/{sample_file}"
             task.metrics.append(point.model_dump())
             self._emit(task, "metric", "指标更新", point.model_dump())
 
@@ -187,9 +192,10 @@ class TaskManager:
             task.logs.append(task.error)
             self._emit(task, "error", task.error)
         finally:
+            unbind_current_task(token)
             task.finished_at = _now()
             if task.metrics:
-                save_history(task.id, task.metrics, task.evaluation or {})
+                save_history(task.id, task.metrics, task.evaluation)
             self._emit(task, "done", "任务结束", {"state": task.state})
             self._persist(task)
 

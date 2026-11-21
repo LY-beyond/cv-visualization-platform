@@ -1,10 +1,19 @@
 """集中配置：路径、跨域、训练上限等，避免散落硬编码。"""
 
+import os
 from pathlib import Path
 from typing import List
 
 # backend/ 目录
 BASE_DIR = Path(__file__).resolve().parents[2]
+
+# 可选读取 backend/.env，便于本地配置大模型密钥而不污染环境变量
+try:
+    from dotenv import load_dotenv
+
+    load_dotenv(BASE_DIR / ".env")
+except Exception:  # pragma: no cover - dotenv 缺失或文件不可读时忽略
+    pass
 
 APP_NAME = "计算机视觉交互式教学可视化平台"
 APP_VERSION = "0.1.0"
@@ -30,3 +39,18 @@ TRAIN_MAX_SAMPLES = 5000
 
 # 上传图片限制
 UPLOAD_MAX_MB = 10
+
+# 在线大模型（OpenAI 兼容 Chat Completions），仅用于生成讲解稿
+LLM_BASE_URL = os.getenv("LLM_BASE_URL", "https://api.openai.com/v1").strip()
+LLM_API_KEY = os.getenv("LLM_API_KEY", "").strip()
+LLM_MODEL = os.getenv("LLM_MODEL", "gpt-4o-mini").strip()
+
+
+def _env_int(name: str, default: int) -> int:
+    try:
+        return int(os.getenv(name, str(default)))
+    except ValueError:
+        return default
+
+
+LLM_TIMEOUT_SECONDS = _env_int("LLM_TIMEOUT_SECONDS", 40)

@@ -86,6 +86,8 @@ export const learningWorlds: LearningWorld[] = [
           { chapterId: "ch2", caseId: "lbp_demo" },
           { chapterId: "ch2", caseId: "sift_demo" },
           { chapterId: "ch2", caseId: "hog_demo" },
+          { chapterId: "ch2", caseId: "harris_corners" },
+          { chapterId: "ch2", caseId: "fast_corners" },
           { chapterId: "ch2", caseId: "lab2-edge-operators" },
         ],
       },
@@ -230,7 +232,9 @@ export const learningWorlds: LearningWorld[] = [
         cases: [
           { chapterId: "ch4", caseId: "seg_structure" },
           { chapterId: "ch4", caseId: "onnx_segment" },
+          { chapterId: "ch4", caseId: "segformer_infer" },
           { chapterId: "ch4", caseId: "lab4-transpose-conv" },
+          { chapterId: "ch4", caseId: "sam_prompt" },
         ],
       },
       {
@@ -266,6 +270,7 @@ export const learningWorlds: LearningWorld[] = [
           { chapterId: "ch5", caseId: "yolo_grid" },
           { chapterId: "ch5", caseId: "detect_overlay" },
           { chapterId: "ch5", caseId: "onnx_detect" },
+          { chapterId: "ch5", caseId: "yolo_infer" },
           { chapterId: "ch5", caseId: "lab5-yolo-decode" },
           { chapterId: "ch5", caseId: "lab5-letterbox" },
           { chapterId: "ch5", caseId: "lab5-nms-lab" },
@@ -338,6 +343,22 @@ export const learningWorlds: LearningWorld[] = [
         cases: [{ chapterId: "ch7", caseId: "tracking_kalman" }],
       },
       {
+        id: "geo-1",
+        title: "运动估计与相机标定",
+        summary: "用光流估计帧间运动、用棋盘格标定相机内参与畸变，是多目几何与三维重建的前置基础。",
+        task: "调节金字塔层数观察光流残差收敛与末端误差变化，查看标定内参与重投影误差热力图。",
+        input: "两帧运动图像 / 多姿态棋盘格",
+        output: "光流向量场、残差曲线、内参与畸变参数、重投影误差",
+        core: ["亮度恒常假设", "金字塔迭代 LK", "针孔模型", "重投影误差最小化"],
+        concepts: ["光流", "金字塔", "内参矩阵", "径向畸变", "LM 优化"],
+        metrics: ["平均位移", "末端误差", "RMS 重投影误差", "fx/fy/cx/cy"],
+        prerequisites: ["track-1"],
+        cases: [
+          { chapterId: "ch8", caseId: "optical_flow_lk" },
+          { chapterId: "ch8", caseId: "camera_calibration" },
+        ],
+      },
+      {
         id: "stereo-1",
         title: "多目视觉与深度",
         summary: "双目相机用视差反推深度，基线、焦距与视差共同决定测距精度。",
@@ -347,7 +368,7 @@ export const learningWorlds: LearningWorld[] = [
         core: ["立体校正", "视差计算", "三角测量", "深度换算"],
         concepts: ["针孔模型", "基线", "视差", "对极几何"],
         metrics: ["基线", "焦距", "深度范围"],
-        prerequisites: ["track-1"],
+        prerequisites: ["geo-1"],
         cases: [{ chapterId: "ch8", caseId: "stereo_depth" }],
       },
       {
@@ -361,7 +382,33 @@ export const learningWorlds: LearningWorld[] = [
         concepts: ["ViT", "CLIP", "图文对齐", "零样本分类"],
         metrics: ["相似度", "候选类别数"],
         prerequisites: ["stereo-1"],
-        cases: [{ chapterId: "ch9", caseId: "vqa_pipeline" }],
+        cases: [{ chapterId: "ch9", caseId: "vqa_pipeline" }, { chapterId: "ch9", caseId: "clip_alignment" }],
+      },
+      {
+        id: "pose-1",
+        title: "人体姿态与骨架",
+        summary: "用热图回归定位 17 个关键点并连成骨架，是动作识别、人机交互与运动分析的基础。",
+        task: "切换单人/多人模型与置信度阈值，观察关键点、骨骼连线与动作概率的变化。",
+        input: "图片、摄像头画面或预设样本",
+        output: "17 关键点骨架、置信度表与动作概率条",
+        core: ["图像缩放", "热图预测", "峰值解码", "骨架拓扑"],
+        concepts: ["MoveNet", "自顶向下", "自底向上", "COCO 关键点"],
+        metrics: ["推理延迟", "人数", "关键点置信度"],
+        prerequisites: ["vqa-1"],
+        cases: [{ chapterId: "ch10", caseId: "pose_lab" }],
+      },
+      {
+        id: "gen-1",
+        title: "GAN 生成与对抗训练",
+        summary: "生成器把低维潜变量映射为图像，判别器判断真假，两者交替训练逼近数据分布。",
+        task: "拖动二维潜变量、回放逐轮样本与 loss，观察模式坍塌与 G/D 交替更新。",
+        input: "二维潜变量、场景与训练轮次",
+        output: "4×4 生成样本网格、G/D loss 与结构高亮",
+        core: ["潜变量采样", "转置卷积生成", "真假判别", "交替训练"],
+        concepts: ["DCGAN", "极小极大博弈", "模式坍塌", "潜变量插值"],
+        metrics: ["loss_g", "loss_d", "D(real)", "D(fake)"],
+        prerequisites: ["pose-1"],
+        cases: [{ chapterId: "ch11", caseId: "gan_lab" }],
       },
     ],
   },
@@ -378,4 +425,102 @@ export function findLevel(levelId: string) {
 
 export function levelCaseIds(level: LearningLevel): string[] {
   return level.cases.map((item) => item.caseId);
+}
+
+/** 世界主题：编号、副标题、主色（供 SVG 使用）与一组 Tailwind 类名。 */
+export interface WorldStyle {
+  code: string;
+  caption: string;
+  desc: string;
+  accent: string;
+  icon: string;
+  cardClass: string;
+  chipClass: string;
+  textClass: string;
+}
+
+export const worldStyles: Record<string, WorldStyle> = {
+  foundations: {
+    code: "WORLD 01",
+    caption: "像素、卷积与传统特征",
+    desc: "从灰度、卷积到边缘与特征，建立视觉算法的第一层直觉。",
+    accent: "#3b82f6",
+    icon: "◧",
+    cardClass:
+      "border-sky-100 from-sky-50/80 via-white to-white dark:border-sky-900/40 dark:from-sky-950/40 dark:via-slate-900 dark:to-slate-900",
+    chipClass: "bg-sky-50 text-sky-700 dark:bg-sky-900/30 dark:text-sky-300",
+    textClass: "text-sky-600 dark:text-sky-300",
+  },
+  "deep-vision": {
+    code: "WORLD 02",
+    caption: "从传统分类到 CNN 训练",
+    desc: "从 BoW、SVM 到 CNN，理解网络如何从数据中学到表征。",
+    accent: "#10b981",
+    icon: "◈",
+    cardClass:
+      "border-emerald-100 from-emerald-50/80 via-white to-white dark:border-emerald-900/40 dark:from-emerald-950/40 dark:via-slate-900 dark:to-slate-900",
+    chipClass: "bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300",
+    textClass: "text-emerald-600 dark:text-emerald-300",
+  },
+  "recognition-segmentation": {
+    code: "WORLD 03",
+    caption: "分割、检测与识别",
+    desc: "把像素组织成物体与语义，串起分割、检测与识别的完整链路。",
+    accent: "#8b5cf6",
+    icon: "◎",
+    cardClass:
+      "border-violet-100 from-violet-50/80 via-white to-white dark:border-violet-900/40 dark:from-violet-950/40 dark:via-slate-900 dark:to-slate-900",
+    chipClass: "bg-violet-50 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300",
+    textClass: "text-violet-600 dark:text-violet-300",
+  },
+  "recognition-frontier": {
+    code: "WORLD 04",
+    caption: "识别、跟踪与多模态",
+    desc: "人脸、跟踪、多目与多模态，走向真实场景与最新模型。",
+    accent: "#f59e0b",
+    icon: "◭",
+    cardClass:
+      "border-amber-100 from-amber-50/80 via-white to-white dark:border-amber-900/40 dark:from-amber-950/40 dark:via-slate-900 dark:to-slate-900",
+    chipClass: "bg-amber-50 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300",
+    textClass: "text-amber-600 dark:text-amber-300",
+  },
+};
+
+/** 关卡类型与难度：demo 为机制演示，real 为真实推理/训练。 */
+export type LevelKind = "demo" | "real";
+
+export interface LevelMeta {
+  kind: LevelKind;
+  stars: number;
+}
+
+export const levelMeta: Record<string, LevelMeta> = {
+  "base-1": { kind: "demo", stars: 2 },
+  "base-2": { kind: "demo", stars: 2 },
+  "base-3": { kind: "demo", stars: 3 },
+  "base-4": { kind: "real", stars: 3 },
+
+  "deep-1": { kind: "demo", stars: 2 },
+  "deep-2": { kind: "demo", stars: 3 },
+  "deep-3": { kind: "real", stars: 5 },
+  "deep-4": { kind: "real", stars: 3 },
+
+  "seg-1": { kind: "demo", stars: 2 },
+  "seg-2": { kind: "demo", stars: 2 },
+  "seg-3": { kind: "real", stars: 4 },
+  "det-1": { kind: "demo", stars: 2 },
+  "det-2": { kind: "real", stars: 4 },
+
+  "rec-1": { kind: "demo", stars: 2 },
+  "rec-2": { kind: "demo", stars: 3 },
+  "rec-3": { kind: "demo", stars: 4 },
+  "track-1": { kind: "real", stars: 4 },
+  "stereo-1": { kind: "real", stars: 3 },
+  "vqa-1": { kind: "demo", stars: 3 },
+  "pose-1": { kind: "real", stars: 4 },
+  "gen-1": { kind: "real", stars: 4 },
+};
+
+export function findWorldOfLevel(levelId: string): LearningWorld | undefined {
+  return learningWorlds.find((world) => world.levels.some((level) => level.id === levelId));
 }

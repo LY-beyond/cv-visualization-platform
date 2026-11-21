@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "inputLayout": "NCHW",
+  "resize": "center_crop",
+  "normalize": "imagenet",
+  "note": "三个模型均使用中心裁剪为正方形后缩放到 inputSize，并按 ImageNet 均值方差归一化。",
+  "models": [
+    {
+      "key": "mobilenetv2",
+      "name": "MobileNetV2",
+      "file": "mobilenetv2-10.onnx",
+      "labelsFile": "imagenet_labels.json",
+      "dataset": "ImageNet-1K",
+      "datasetCn": "ImageNet 1000 类",
+      "inputSize": 224,
+      "mean": [0.485, 0.456, 0.406],
+      "std": [0.229, 0.224, 0.225],
+      "classCount": 1000,
+      "outputSize": 1000,
+      "params": "约 3.5M 参数 · 13.3 MB",
+      "usage": "适用于日常物体、动物、交通工具与场景，输出 ImageNet 1000 类概率。"
+    },
+    {
+      "key": "squeezenet",
+      "name": "SqueezeNet 1.1",
+      "file": "squeezenet1_1.onnx",
+      "labelsFile": "imagenet_labels.json",
+      "dataset": "ImageNet-1K",
+      "datasetCn": "ImageNet 1000 类",
+      "inputSize": 224,
+      "mean": [0.485, 0.456, 0.406],
+      "std": [0.229, 0.224, 0.225],
+      "classCount": 1000,
+      "outputSize": 1000,
+      "params": "约 1.24M 参数 · 4.7 MB",
+      "usage": "Fire 模块压缩卷积计算量，体积最小、速度最快，输出 ImageNet 1000 类概率。"
+    },
+    {
+      "key": "flowers17",
+      "name": "Flowers17 CNN",
+      "file": "flowers17_cnn.onnx",
+      "labelsFile": "flowers17_labels.json",
+      "dataset": "Oxford Flowers17",
+      "datasetCn": "17 类花卉",
+      "inputSize": 224,
+      "mean": [0.485, 0.456, 0.406],
+      "std": [0.229, 0.224, 0.225],
+      "classCount": 17,
+      "outputSize": 17,
+      "params": "SqueezeNet1.1 微调 · 2.8 MB",
+      "usage": "仅在 17 种花卉上微调，请上传花卉照片；非花卉图片也会被强行归入这 17 类。"
+    }
+  ]
+}

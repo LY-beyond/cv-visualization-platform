@@ -18,6 +18,39 @@ const SERIES_META: SeriesMeta[] = [
   { key: "val_accuracy", name: "验证准确率", color: "#14b8a6", axis: 1 },
 ];
 
+/** 分割任务把像素准确率与 mIoU 放在同一张图，避免误读为分类准确率。 */
+const SEGMENTATION_SERIES_META: SeriesMeta[] = [
+  { key: "loss", name: "训练损失", color: "#3385fb" },
+  { key: "val_loss", name: "验证损失", color: "#ff6b33" },
+  { key: "accuracy", name: "像素准确率", color: "#8b5cf6", axis: 1 },
+  { key: "val_accuracy", name: "验证像素准确率", color: "#14b8a6", axis: 1 },
+  { key: "miou", name: "验证 mIoU", color: "#f59e0b", axis: 1 },
+];
+
+/** 检测任务拆出框回归与分类损失，并在右轴展示 mAP / P / R。 */
+const DETECTION_SERIES_META: SeriesMeta[] = [
+  { key: "loss", name: "总损失", color: "#3385fb" },
+  { key: "loss_box", name: "框回归损失", color: "#8b5cf6" },
+  { key: "loss_cls", name: "分类损失", color: "#f59e0b" },
+  { key: "map50", name: "mAP@0.5", color: "#14b8a6", axis: 1 },
+  { key: "precision", name: "精确率", color: "#ef4444", axis: 1 },
+  { key: "recall", name: "召回率", color: "#64748b", axis: 1 },
+];
+
+/** 关键点任务：损失 + PCK，PCK 放右轴（0–1）。 */
+const POSE_SERIES_META: SeriesMeta[] = [
+  { key: "loss", name: "训练损失", color: "#3385fb" },
+  { key: "pck", name: "PCK@0.2", color: "#14b8a6", axis: 1 },
+];
+
+/** GAN：G/D 损失放左轴，判别器真假概率放右轴。 */
+const GAN_SERIES_META: SeriesMeta[] = [
+  { key: "loss_g", name: "生成器损失", color: "#8b5cf6" },
+  { key: "loss_d", name: "判别器损失", color: "#3385fb" },
+  { key: "d_real", name: "D(real)", color: "#14b8a6", axis: 1 },
+  { key: "d_fake", name: "D(fake)", color: "#f59e0b", axis: 1 },
+];
+
 export default function TrainingCurve({ data }: { data: MetricPoint[] }) {
   const isDark = useUiStore((state) => state.theme) === "dark";
 
@@ -35,6 +68,19 @@ export default function TrainingCurve({ data }: { data: MetricPoint[] }) {
     );
   }
 
+  const isDetection = data.some((point) => point.map50 != null);
+  const isGan = data.some((point) => point.loss_g != null);
+  const isPose = !isGan && data.some((point) => point.pck != null);
+  const seriesMeta = isDetection
+    ? DETECTION_SERIES_META
+    : isGan
+      ? GAN_SERIES_META
+      : isPose
+        ? POSE_SERIES_META
+        : data.some((point) => point.miou != null)
+          ? SEGMENTATION_SERIES_META
+          : SERIES_META;
+
   const option: EChartsOption = {
     backgroundColor: "transparent",
     tooltip: { trigger: "axis", axisPointer: { type: "cross" } },
@@ -50,9 +96,9 @@ export default function TrainingCurve({ data }: { data: MetricPoint[] }) {
     xAxis: { type: "category", data: data.map((point) => `E${point.epoch}`), boundaryGap: false },
     yAxis: [
       { type: "value", name: "Loss", scale: true },
-      { type: "value", name: "Acc", max: 1, min: 0 },
+      { type: "value", name: isDetection || isGan ? "Score" : isPose ? "PCK" : "Acc", max: 1, min: 0 },
     ],
-    series: SERIES_META.map((meta) => ({
+    series: seriesMeta.map((meta) => ({
       name: meta.name,
       type: "line",
       smooth: true,
