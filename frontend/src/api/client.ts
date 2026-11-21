@@ -2,6 +2,7 @@
 
 import type {
   ApiResponse,
+  AssistantChatRequest,
   AssistantStatus,
   CaseMeta,
   CaseOutput,
@@ -115,6 +116,14 @@ export const api = {
       request<ScriptResult>("/assistant/script", {
         method: "POST",
         body: JSON.stringify(payload),
+      }),
+    /** 流式对话返回原始 Response，由调用方逐块读取 SSE。 */
+    chat: (payload: AssistantChatRequest, signal?: AbortSignal) =>
+      fetch(`${API_BASE}/assistant/chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+        signal,
       }),
   },
 };

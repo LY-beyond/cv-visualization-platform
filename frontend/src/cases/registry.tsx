@@ -31,6 +31,7 @@ import ProjectionMatrixLab from "./frontend/ProjectionMatrixLab";
 import VitLab from "./frontend/VitLab";
 import DinoLab from "./frontend/DinoLab";
 import ClassificationOnnxLab from "./frontend/ClassificationOnnxLab";
+import CnnLearningLab from "./frontend/CnnLearningLab";
 import PixelZoomLab from "./frontend/PixelZoomLab";
 import MultimodalFusionLab from "./frontend/MultimodalFusionLab";
 
@@ -47,6 +48,7 @@ const registry: Record<string, CaseComponent> = {
   bow_animation: BowAnimation,
   training_curve: TrainingCurveReplay,
   cnn_structure: CnnStructure,
+  cnn_learning: CnnLearningLab,
   pooling_demo: PoolingDemo,
   conv_slide: ConvSlide,
   seg_structure: SegStructure,

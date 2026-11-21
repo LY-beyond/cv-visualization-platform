@@ -23,7 +23,7 @@ export default function ParamPanel({ specs, values, onChange }: ParamPanelProps)
           Math.min(100, ((Number(value ?? 0) - minimum) / Math.max(1, maximum - minimum)) * 100),
         );
         return (
-          <label key={spec.name} className="block text-sm">
+          <label key={spec.name} data-param={spec.name} className="block rounded-lg text-sm transition-shadow">
             <span className="flex items-center justify-between gap-2 text-slate-600 dark:text-slate-300">
               <span className="font-medium">{spec.label}</span>
               {spec.type !== "select" && spec.type !== "switch" && (

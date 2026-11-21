@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api } from "../api/client";
 import type { CaseMeta, CaseOutput } from "../api/types";
-import { buildAssistantContext, useAssistantStore } from "../assistant/context";
+import { buildAssistantContext, buildControls, useAssistantStore } from "../assistant/context";
 import { findChapter } from "../chapters/config";
 import ParamPanel from "../components/ParamPanel";
 import { useProgressStore } from "../stores/progressStore";
@@ -18,9 +18,24 @@ export default function CaseWorkbench({ meta }: { meta: CaseMeta }) {
   const [running, setRunning] = useState(false);
   const requestId = useRef(0);
   const setAssistantContext = useAssistantStore((state) => state.setContext);
+  const setController = useAssistantStore((state) => state.setController);
   const visitCase = useProgressStore((state) => state.visitCase);
 
   const canRun = meta.implemented && meta.implementation !== "frontend";
+  const Custom = getCaseComponent(meta.id);
+
+  // 向外暴露参数写入能力，让学习助手可以按语义化句柄修改参数
+  useEffect(() => {
+    if (Custom || !canRun || meta.params.length === 0) {
+      setController(null);
+      return;
+    }
+    setController({
+      specs: meta.params,
+      setParam: (name, value) => setValues((previous) => ({ ...previous, [name]: value })),
+    });
+    return () => setController(null);
+  }, [Custom, canRun, meta.id, meta.params, setController]);
 
   // 把当前案例上下文同步给学习助手，参数或结果变化时自动更新
   useEffect(() => {
@@ -34,11 +49,12 @@ export default function CaseWorkbench({ meta }: { meta: CaseMeta }) {
         params: values,
         metrics: output?.metrics ?? {},
         steps: (output?.steps ?? []) as unknown as { title?: string; description?: string; formula?: string }[],
+        controls: buildControls(meta.params, values),
         images: output?.images ?? [],
         charts: output?.charts ?? [],
       }),
     );
-  }, [meta.chapter, meta.id, meta.name, values, output, setAssistantContext]);
+  }, [meta.chapter, meta.id, meta.name, meta.params, values, output, setAssistantContext]);
 
   // 前端交互案例没有执行请求，打开即视为访问
   useEffect(() => {
@@ -82,8 +98,8 @@ export default function CaseWorkbench({ meta }: { meta: CaseMeta }) {
     return () => window.clearTimeout(timer);
   }, [canRun, run]);
 
-  const Custom = getCaseComponent(meta.id);
-  if (Custom) return <Custom meta={meta} />;
+  const CustomComponent = Custom;
+  if (CustomComponent) return <CustomComponent meta={meta} />;
 
   return (
     <CaseFrame meta={meta}>

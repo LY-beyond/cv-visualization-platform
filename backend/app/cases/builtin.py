@@ -164,6 +164,8 @@ _CASES: List[CaseMeta] = [
                                         ParamOption(label="PCA", value="pca")])]),
     CaseMeta(id="cnn_structure", name="网络结构浏览", chapter="ch3", implementation="frontend",
              description="逐层查看经典 CNN 的层组成与特征图变化示意。"),
+    CaseMeta(id="cnn_learning", name="CNN 学习过程 3D 实验室", chapter="ch3", implementation="frontend",
+             description="3D 网络舞台逐层回放前向/反向传播，手写数字实时推理并查看各层真实激活。"),
     CaseMeta(id="vit_lab", name="ViT 视觉 Transformer 实验室", chapter="ch3", implementation="frontend",
              description="真实切分 patch、构造 Token 与位置编码，按特征相似度计算多头注意力示意。"),
     CaseMeta(id="dino_lab", name="DINO 自监督蒸馏实验室", chapter="ch3", implementation="frontend",

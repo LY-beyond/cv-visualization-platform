@@ -54,3 +54,8 @@ def _env_int(name: str, default: int) -> int:
 
 
 LLM_TIMEOUT_SECONDS = _env_int("LLM_TIMEOUT_SECONDS", 40)
+
+# 可选视觉模型：未配置 LLM_VISION_MODEL 时截图多模态自动降级为纯文本
+LLM_VISION_BASE_URL = os.getenv("LLM_VISION_BASE_URL", "").strip() or LLM_BASE_URL
+LLM_VISION_API_KEY = os.getenv("LLM_VISION_API_KEY", "").strip() or LLM_API_KEY
+LLM_VISION_MODEL = os.getenv("LLM_VISION_MODEL", "").strip()

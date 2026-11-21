@@ -234,4 +234,43 @@ export interface ScriptResult {
 export interface AssistantStatus {
   configured: boolean;
   model: string;
+  vision: {
+    configured: boolean;
+    model: string;
+  };
+}
+
+export interface AssistantControlPayload {
+  handle: string;
+  type: string;
+  value: unknown;
+  label: string;
+  minimum?: number | null;
+  maximum?: number | null;
+  step?: number | null;
+  options?: { label: string; value: string }[];
+}
+
+export interface AssistantChatContext {
+  chapter_id: string;
+  chapter_title: string;
+  case_id: string;
+  case_name: string;
+  page_title: string;
+  params: Record<string, unknown>;
+  metrics: Record<string, unknown>;
+  steps: { title?: string; description?: string; formula?: string }[];
+  controls: Record<string, AssistantControlPayload>;
+  nav_candidates: { path: string; label: string }[];
+  images: number;
+  charts: number;
+}
+
+export interface AssistantChatRequest {
+  question: string;
+  action: string;
+  context: AssistantChatContext;
+  history: { role: "user" | "assistant"; content: string }[];
+  image?: string;
+  offline_answer: string;
 }
