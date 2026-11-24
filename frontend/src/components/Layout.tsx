@@ -2,6 +2,7 @@ import { NavLink, Outlet, useLocation } from "react-router-dom";
 
 import AssistantPanel from "../assistant/AssistantPanel";
 import { activeChapters, chapterSteps, plannedChapters } from "../chapters/config";
+import CaseSearch from "./search/CaseSearch";
 import { useUiStore } from "../stores/uiStore";
 
 function navClass({ isActive }: { isActive: boolean }): string {
@@ -24,6 +25,12 @@ export default function Layout() {
 
   return (
     <div className="min-h-screen lg:flex">
+      <a
+        href="#main-content"
+        className="sr-only z-[100] rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white focus:not-sr-only focus:fixed focus:left-4 focus:top-4"
+      >
+        跳转到主内容
+      </a>
       <aside
         className={[
           "fixed inset-y-0 left-0 z-30 flex w-72 flex-col border-r border-slate-200 bg-gradient-to-b from-white via-white to-brand-50/40 transition-transform duration-300 ease-smooth dark:border-slate-800 dark:from-slate-900 dark:via-slate-900 dark:to-slate-950",
@@ -132,7 +139,7 @@ export default function Layout() {
                           ].join(" ");
                         }}
                       >
-                        <span className="font-mono text-[10px] opacity-60">
+                        <span className="font-mono text-[10px]">
                           {String(stepIndex + 1).padStart(2, "0")}
                         </span>
                         <span className="truncate">{step.label}</span>
@@ -217,15 +224,17 @@ export default function Layout() {
             <p className="truncate text-sm font-semibold text-slate-700 dark:text-slate-200">
               <span className="text-gradient-brand">计算机视觉</span> · 课程大作业
             </p>
-            <p className="truncate text-xs text-slate-400">知识点讲解 + 可交互案例 + 模型训练与对比</p>
+            <p className="truncate text-xs text-slate-500 dark:text-slate-400">知识点讲解 + 可交互案例 + 模型训练与对比</p>
           </div>
+
+          <CaseSearch />
 
           <button
             type="button"
             onClick={toggleTheme}
             aria-label={theme === "dark" ? "切换到亮色模式" : "切换到暗色模式"}
             title={theme === "dark" ? "切换到亮色模式" : "切换到暗色模式"}
-            className="ml-auto flex shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-slate-600 transition-all duration-200 hover:border-brand-300 hover:text-brand-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-brand-700 dark:hover:text-brand-200"
+            className="flex shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-slate-600 transition-all duration-200 hover:border-brand-300 hover:text-brand-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-brand-700 dark:hover:text-brand-200"
           >
             {theme === "dark" ? (
               <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -241,11 +250,11 @@ export default function Layout() {
           </button>
         </header>
 
-        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 lg:px-8 lg:py-10">
+        <main id="main-content" tabIndex={-1} className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 lg:px-8 lg:py-10">
           <Outlet />
         </main>
 
-        <footer className="relative border-t border-slate-200 px-4 py-5 text-center text-xs text-slate-400 dark:border-slate-800 lg:px-8">
+        <footer className="relative border-t border-slate-200 px-4 py-5 text-center text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400 lg:px-8">
           <div className="pointer-events-none absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-brand-400/30 via-violet-400/30 to-accent-400/30" />
           <span className="text-gradient-brand font-medium">FastAPI + React + Vite + TypeScript</span> · 内容依据《计算机视觉》课程课件
         </footer>

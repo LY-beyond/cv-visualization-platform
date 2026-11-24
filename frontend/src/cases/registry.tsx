@@ -1,39 +1,59 @@
-import type { ComponentType } from "react";
+import { lazy, type ComponentType } from "react";
 
 import type { CaseMeta } from "../api/types";
-import { ConvSlide, PoolingDemo } from "./frontend/BasicCases";
-import { BowAnimation, CnnStructure, TrainingCurveReplay } from "./frontend/ClassificationCases";
-import { BoxFormatDemo, IouCalculator, NmsSteps, TwoStageFlow, YoloGrid } from "./frontend/DetectionCases";
-import { ApplicationGallery, MethodCompare, Timeline } from "./frontend/OverviewCases";
-import { BiometricCompare, DistanceMatch, RecognitionModes } from "./frontend/RecognitionCases";
-import SegStructure from "./frontend/SegCases";
-import { OnnxDetectCase, OnnxSegmentCase } from "./frontend/OnnxCases";
-import {
-  BowExplorer,
-  LetterboxLab,
-  NmsThresholdLab,
-  SlicIterationCase,
-  YoloDecodeLab,
-} from "./frontend/LabCases";
-import LenetCase from "./frontend/LenetCase";
-import SegformerLab from "./frontend/SegformerLab";
-import YoloLab from "./frontend/YoloLab";
-import SamLab from "./frontend/SamLab";
-import ClipLab from "./frontend/ClipLab";
-import GanLab from "./frontend/GanLab";
-import PoseLab from "./frontend/PoseLab";
-import InstanceSegLab from "./frontend/InstanceSegLab";
-import VlmLab from "./frontend/VlmLab";
-import DiffusionLab from "./frontend/DiffusionLab";
-import FlowConstraintLab from "./frontend/FlowConstraintLab";
-import CameraModelLab from "./frontend/CameraModelLab";
-import ProjectionMatrixLab from "./frontend/ProjectionMatrixLab";
-import VitLab from "./frontend/VitLab";
-import DinoLab from "./frontend/DinoLab";
-import ClassificationOnnxLab from "./frontend/ClassificationOnnxLab";
-import CnnLearningLab from "./frontend/CnnLearningLab";
-import PixelZoomLab from "./frontend/PixelZoomLab";
-import MultimodalFusionLab from "./frontend/MultimodalFusionLab";
+
+const ConvSlide = lazy(() => import("./frontend/BasicCases").then((module) => ({ default: module.ConvSlide })));
+const PoolingDemo = lazy(() => import("./frontend/BasicCases").then((module) => ({ default: module.PoolingDemo })));
+const BowAnimation = lazy(() => import("./frontend/ClassificationCases").then((module) => ({ default: module.BowAnimation })));
+const CnnStructure = lazy(() => import("./frontend/ClassificationCases").then((module) => ({ default: module.CnnStructure })));
+const TrainingCurveReplay = lazy(() => import("./frontend/ClassificationCases").then((module) => ({ default: module.TrainingCurveReplay })));
+const BoxFormatDemo = lazy(() => import("./frontend/DetectionCases").then((module) => ({ default: module.BoxFormatDemo })));
+const IouCalculator = lazy(() => import("./frontend/DetectionCases").then((module) => ({ default: module.IouCalculator })));
+const NmsSteps = lazy(() => import("./frontend/DetectionCases").then((module) => ({ default: module.NmsSteps })));
+const TwoStageFlow = lazy(() => import("./frontend/DetectionCases").then((module) => ({ default: module.TwoStageFlow })));
+const YoloGrid = lazy(() => import("./frontend/DetectionCases").then((module) => ({ default: module.YoloGrid })));
+const ApplicationGallery = lazy(() => import("./frontend/OverviewCases").then((module) => ({ default: module.ApplicationGallery })));
+const MethodCompare = lazy(() => import("./frontend/OverviewCases").then((module) => ({ default: module.MethodCompare })));
+const Timeline = lazy(() => import("./frontend/OverviewCases").then((module) => ({ default: module.Timeline })));
+const BiometricCompare = lazy(() => import("./frontend/RecognitionCases").then((module) => ({ default: module.BiometricCompare })));
+const DistanceMatch = lazy(() => import("./frontend/RecognitionCases").then((module) => ({ default: module.DistanceMatch })));
+const RecognitionModes = lazy(() => import("./frontend/RecognitionCases").then((module) => ({ default: module.RecognitionModes })));
+const OnnxDetectCase = lazy(() => import("./frontend/OnnxCases").then((module) => ({ default: module.OnnxDetectCase })));
+const OnnxSegmentCase = lazy(() => import("./frontend/OnnxCases").then((module) => ({ default: module.OnnxSegmentCase })));
+const BowExplorer = lazy(() => import("./frontend/LabCases").then((module) => ({ default: module.BowExplorer })));
+const LetterboxLab = lazy(() => import("./frontend/LabCases").then((module) => ({ default: module.LetterboxLab })));
+const NmsThresholdLab = lazy(() => import("./frontend/LabCases").then((module) => ({ default: module.NmsThresholdLab })));
+const SlicIterationCase = lazy(() => import("./frontend/LabCases").then((module) => ({ default: module.SlicIterationCase })));
+const YoloDecodeLab = lazy(() => import("./frontend/LabCases").then((module) => ({ default: module.YoloDecodeLab })));
+const SegStructure = lazy(() => import("./frontend/SegCases"));
+const LenetCase = lazy(() => import("./frontend/LenetCase"));
+const SegformerLab = lazy(() => import("./frontend/SegformerLab"));
+const YoloLab = lazy(() => import("./frontend/YoloLab"));
+const SamLab = lazy(() => import("./frontend/SamLab"));
+const ClipLab = lazy(() => import("./frontend/ClipLab"));
+const GanLab = lazy(() => import("./frontend/GanLab"));
+const PoseLab = lazy(() => import("./frontend/PoseLab"));
+const InstanceSegLab = lazy(() => import("./frontend/InstanceSegLab"));
+const VlmLab = lazy(() => import("./frontend/VlmLab"));
+const DiffusionLab = lazy(() => import("./frontend/DiffusionLab"));
+const FlowConstraintLab = lazy(() => import("./frontend/FlowConstraintLab"));
+const CameraModelLab = lazy(() => import("./frontend/CameraModelLab"));
+const ProjectionMatrixLab = lazy(() => import("./frontend/ProjectionMatrixLab"));
+const VitLab = lazy(() => import("./frontend/VitLab"));
+const DinoLab = lazy(() => import("./frontend/DinoLab"));
+const ClassificationOnnxLab = lazy(() => import("./frontend/ClassificationOnnxLab"));
+const CnnLearningLab = lazy(() => import("./frontend/CnnLearningLab"));
+const PixelZoomLab = lazy(() => import("./frontend/PixelZoomLab"));
+const MultimodalFusionLab = lazy(() => import("./frontend/MultimodalFusionLab"));
+const Segmentation3DLab = lazy(() => import("./frontend/Segmentation3DLab"));
+const ConvGradientLab = lazy(() => import("./frontend/ConvGradientLab"));
+const CornerLab = lazy(() => import("./frontend/CornerLab"));
+const EdgeLab = lazy(() => import("./frontend/EdgeLab"));
+const GeometryLab = lazy(() => import("./frontend/GeometryLab"));
+const OpticalFlowLab = lazy(() => import("./frontend/OpticalFlowLab"));
+const FeatureLab = lazy(() => import("./frontend/FeatureLab"));
+const ClassicVisionLab = lazy(() => import("./frontend/ClassicVisionLab"));
+const StereoLab = lazy(() => import("./frontend/StereoLab"));
 
 export type CaseComponent = ComponentType<{ meta: CaseMeta }>;
 
@@ -49,9 +69,29 @@ const registry: Record<string, CaseComponent> = {
   training_curve: TrainingCurveReplay,
   cnn_structure: CnnStructure,
   cnn_learning: CnnLearningLab,
+  conv_gradient_lab: ConvGradientLab,
   pooling_demo: PoolingDemo,
   conv_slide: ConvSlide,
   seg_structure: SegStructure,
+  kmeans_seg: Segmentation3DLab,
+  graph_cut: Segmentation3DLab,
+  watershed: Segmentation3DLab,
+  // —— 前端实时交互实验室（升级原 backend/hybrid 案例）——
+  harris_corners: CornerLab,
+  fast_corners: CornerLab,
+  sift_demo: CornerLab,
+  canny_steps: EdgeLab,
+  "lab4-canny-steps": EdgeLab,
+  "lab2-edge-operators": EdgeLab,
+  epipolar_geometry: GeometryLab,
+  triangulation: GeometryLab,
+  optical_flow_lk: OpticalFlowLab,
+  feature_matching: FeatureLab,
+  ransac_filter: FeatureLab,
+  stitch_preview: FeatureLab,
+  hough_transform: ClassicVisionLab,
+  morphology_ops: ClassicVisionLab,
+  block_matching: StereoLab,
   box_format: BoxFormatDemo,
   iou_calc: IouCalculator,
   nms_steps: NmsSteps,

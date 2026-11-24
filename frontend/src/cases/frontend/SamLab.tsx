@@ -23,6 +23,7 @@ const CASE: CaseMeta = {
   implementation: "frontend",
   params: [],
   implemented: true,
+  supported_inputs: [],
 };
 
 const STEPS = [

@@ -130,7 +130,7 @@ export default function ModuleShell() {
     return (
       <div className="space-y-6">
         <header>
-          <p className="font-mono text-xs text-slate-400">{chapter.order}</p>
+          <p className="font-mono text-xs text-slate-500 dark:text-slate-400">{chapter.order}</p>
           <h1 className="mt-1 text-3xl font-bold text-slate-900 dark:text-white">{chapter.title}</h1>
           <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">{chapter.description}</p>
         </header>
@@ -171,7 +171,7 @@ export default function ModuleShell() {
 
   return (
     <div className="space-y-8">
-      <nav className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
+      <nav className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
         <Link to="/" className="transition-colors hover:text-brand-600">
           课程地图
         </Link>
@@ -209,7 +209,7 @@ export default function ModuleShell() {
           <h1 className="mt-3 text-3xl font-extrabold leading-tight text-slate-900 dark:text-white lg:text-4xl">
             <span className="text-gradient-brand">{chapter.title}</span>
           </h1>
-          <p className="mt-1 text-sm text-slate-400">{chapter.subtitle}</p>
+          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{chapter.subtitle}</p>
           <p className="mt-3 max-w-3xl text-sm leading-relaxed text-slate-600 dark:text-slate-300">
             {chapter.description}
           </p>
@@ -231,7 +231,7 @@ export default function ModuleShell() {
                       : "text-slate-600 hover:bg-slate-50 hover:text-brand-600 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-brand-200",
                   ].join(" ")}
                 >
-                  <span className={active ? "font-mono text-xs text-white/80" : "font-mono text-xs text-slate-400"}>
+                  <span className={active ? "font-mono text-xs text-white/80" : "font-mono text-xs text-slate-500 dark:text-slate-400"}>
                     {String(index + 1).padStart(2, "0")}
                   </span>
                   <span className="truncate">{step.label}</span>

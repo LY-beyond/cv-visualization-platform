@@ -159,6 +159,7 @@ export const chapters: ChapterConfig[] = [
           "LBP：邻域明暗关系编码，具备光照鲁棒性。",
           "SIFT：尺度空间极值、关键点定位、主方向与描述符。",
           "HOG：梯度方向直方图，按 cell/block 统计并归一化。",
+          "Hough 变换：边缘点投票到 (ρ, θ) 参数空间，累加器峰值对应直线或圆。",
         ],
       },
       {
@@ -378,6 +379,7 @@ export const chapters: ChapterConfig[] = [
           "聚类：K-Means、谱聚类、Mean Shift、SLIC 超像素。",
           "边缘：Roberts、Sobel、Prewitt、Canny、Laplace、LOG。",
           "区域与图论：阈值法、分水岭、图割。",
+          "形态学：腐蚀/膨胀/开闭运算通过结构元素改变区域形状，常用于分割前后处理。",
         ],
       },
       {

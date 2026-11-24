@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import cv2
 import numpy as np
 
-from app.cases.base import BaseCase
+from app.cases.base import BaseCase, DecodedCaseInputs
 from app.cases.imaging import (
+    decode_extended_image,
     example_image,
     image_item,
     load_image,
@@ -34,7 +35,7 @@ def _match_pair(left: np.ndarray, right: np.ndarray, method: str,
     kp_left, des_left = detector.detectAndCompute(gray_left, None)
     kp_right, des_right = detector.detectAndCompute(gray_right, None)
     if des_left is None or des_right is None:
-        raise ValueError("示例图特征不足，无法完成匹配")
+        raise ValueError("输入图像特征不足，无法完成匹配")
     norm = cv2.NORM_HAMMING if method == "orb" else cv2.NORM_L2
     matcher = cv2.BFMatcher(norm)
     knn = matcher.knnMatch(des_left, des_right, k=2)
@@ -43,14 +44,41 @@ def _match_pair(left: np.ndarray, right: np.ndarray, method: str,
     return kp_left, kp_right, good
 
 
-class FeatureMatchingCase(BaseCase):
-    """特征点匹配连线。"""
+class _PairCase(BaseCase):
+    """旧请求使用内置图对；扩展请求必须同时提供左右图。"""
+
+    supported_inputs = ("left", "right")
 
     def execute(self, params: Dict[str, Any], image: Any = None) -> CaseOutput:
-        method = param_str(params, "method", "sift")
-        max_matches = param_int(params, "max_matches", 50, 10, 200)
         left, right = stitch_pair()
-        kp_left, kp_right, good = _match_pair(left, right, method)
+        return self.execute_pair(params, left, right)
+
+    def execute_extended(
+        self,
+        params: Dict[str, Any],
+        image: Any = None,
+        inputs: Optional[DecodedCaseInputs] = None,
+    ) -> CaseOutput:
+        if inputs is None or not inputs.provided():
+            return self.execute(params, image)
+        if not inputs.left or not inputs.right:
+            raise ValueError("双图输入必须同时包含 left 与 right")
+        left = decode_extended_image(inputs.left, "左图")
+        right = decode_extended_image(inputs.right, "右图")
+        return self.execute_pair(params, left, right)
+
+    def execute_pair(self, params: Dict[str, Any], left: np.ndarray, right: np.ndarray) -> CaseOutput:
+        raise NotImplementedError
+
+
+class FeatureMatchingCase(_PairCase):
+    """特征点匹配连线。"""
+
+    def execute_pair(self, params: Dict[str, Any], left: np.ndarray, right: np.ndarray) -> CaseOutput:
+        method = param_str(params, "method", "sift").lower()
+        max_matches = param_int(params, "max_matches", 50, 10, 200)
+        ratio_threshold = param_float(params, "ratio", 0.75, 0.5, 0.95)
+        kp_left, kp_right, good = _match_pair(left, right, method, ratio_threshold)
 
         selected = good[:max_matches]
         if not selected:
@@ -77,20 +105,21 @@ class FeatureMatchingCase(BaseCase):
         steps = [
             {"title": "特征检测", "description": f"在左右两图中分别检测关键点（{metrics['左图关键点']} / {metrics['右图关键点']}）。"},
             {"title": "描述与匹配", "description": "计算描述符后用暴力匹配查找最近邻，并按距离排序。"},
-            {"title": "比值检验", "description": "最近距离 < 0.75 × 次近距离时保留，剔除模糊匹配。"},
+            {"title": "比值检验", "description": f"最近距离 < {ratio_threshold:.2f} × 次近距离时保留，剔除模糊匹配。"},
         ]
         return CaseOutput(images=images, steps=steps, metrics=metrics,
                           message="匹配质量决定后续变换估计的稳定性，可对比 SIFT 与 ORB 的连线数量。")
 
 
-class RansacFilterCase(BaseCase):
+class RansacFilterCase(_PairCase):
     """RANSAC 内外点判定。"""
 
-    def execute(self, params: Dict[str, Any], image: Any = None) -> CaseOutput:
+    def execute_pair(self, params: Dict[str, Any], left: np.ndarray, right: np.ndarray) -> CaseOutput:
         threshold = param_float(params, "threshold", 5.0, 1.0, 20.0)
         iterations = param_int(params, "iterations", 2000, 100, 5000)
-        left, right = stitch_pair()
-        kp_left, kp_right, good = _match_pair(left, right, "sift")
+        method = param_str(params, "method", "sift").lower()
+        ratio_threshold = param_float(params, "ratio", 0.75, 0.5, 0.95)
+        kp_left, kp_right, good = _match_pair(left, right, method, ratio_threshold)
         if len(good) < 4:
             raise ValueError("匹配点不足 4 对，无法估计单应矩阵")
 
@@ -184,17 +213,19 @@ class TransformDemoCase(BaseCase):
                           message="调节 dx / dy / angle / scale 可实时观察仿射变换对图像的影响。")
 
 
-class StitchPreviewCase(BaseCase):
+class StitchPreviewCase(_PairCase):
     """配准后的全景拼接结果。"""
 
-    def execute(self, params: Dict[str, Any], image: Any = None) -> CaseOutput:
-        left, right = stitch_pair()
-        kp_left, kp_right, good = _match_pair(left, right, "sift")
+    def execute_pair(self, params: Dict[str, Any], left: np.ndarray, right: np.ndarray) -> CaseOutput:
+        method = param_str(params, "method", "sift").lower()
+        ratio_threshold = param_float(params, "ratio", 0.75, 0.5, 0.95)
+        threshold = param_float(params, "threshold", 4.0, 1.0, 20.0)
+        kp_left, kp_right, good = _match_pair(left, right, method, ratio_threshold)
         if len(good) < 4:
             raise ValueError("匹配点不足，无法完成拼接")
         src_pts = np.float32([kp_left[match.queryIdx].pt for match in good]).reshape(-1, 1, 2)
         dst_pts = np.float32([kp_right[match.trainIdx].pt for match in good]).reshape(-1, 1, 2)
-        homography, _ = cv2.findHomography(src_pts, dst_pts, cv2.RANSAC, 4.0)
+        homography, _ = cv2.findHomography(src_pts, dst_pts, cv2.RANSAC, threshold)
         if homography is None:
             raise ValueError("单应矩阵估计失败")
 
@@ -206,16 +237,27 @@ class StitchPreviewCase(BaseCase):
         all_corners = np.concatenate([warped_corners, left_corners], axis=0)
         x_min, y_min = np.floor(all_corners.min(axis=0).ravel()).astype(int)
         x_max, y_max = np.ceil(all_corners.max(axis=0).ravel()).astype(int)
+        canvas_w, canvas_h = int(x_max - x_min), int(y_max - y_min)
+        if canvas_w <= 0 or canvas_h <= 0:
+            raise ValueError("全景画布尺寸无效，请检查匹配质量与图像方向")
+        if max(canvas_w, canvas_h) > 2400:
+            raise ValueError(
+                f"全景画布 {canvas_w}×{canvas_h} 过大，匹配可能不可靠，请降低输入分辨率或改用更相似的双图")
         translate = np.array([[1, 0, -x_min], [0, 1, -y_min], [0, 0, 1]], dtype=np.float64)
         shifted = translate @ homography
-        panorama = cv2.warpPerspective(right, shifted, (int(x_max - x_min), int(y_max - y_min)))
+        panorama = cv2.warpPerspective(right, shifted, (canvas_w, canvas_h))
 
         offset_x, offset_y = int(-x_min), int(-y_min)
-        roi = panorama[offset_y:offset_y + height1, offset_x:offset_x + width1]
-        overlap = roi.sum(axis=2) > 0
-        blended = roi.astype(np.float32)
-        blended[overlap] = 0.5 * blended[overlap] + 0.5 * left.astype(np.float32)[overlap]
-        panorama[offset_y:offset_y + height1, offset_x:offset_x + width1] = np.clip(blended, 0, 255).astype(np.uint8)
+        x0, y0 = max(0, offset_x), max(0, offset_y)
+        x1 = min(canvas_w, offset_x + width1)
+        y1 = min(canvas_h, offset_y + height1)
+        if x1 > x0 and y1 > y0:
+            roi = panorama[y0:y1, x0:x1]
+            left_roi = left[y0 - offset_y:y1 - offset_y, x0 - offset_x:x1 - offset_x]
+            overlap = roi.sum(axis=2) > 0
+            blended = roi.astype(np.float32)
+            blended[overlap] = 0.5 * blended[overlap] + 0.5 * left_roi.astype(np.float32)[overlap]
+            panorama[y0:y1, x0:x1] = np.clip(blended, 0, 255).astype(np.uint8)
 
         metrics = {
             "匹配点对": len(good),

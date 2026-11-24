@@ -22,6 +22,11 @@ body {
   color: white;
 }
 
+:where(a, button, input, select, textarea, summary, canvas, [tabindex]):focus-visible {
+  outline: 3px solid #3385fb;
+  outline-offset: 3px;
+}
+
 /* ---------- 卡片 ---------- */
 
 .section-card {
@@ -289,6 +294,19 @@ details[open] summary svg.chevron {
 }
 .scrollbar-none::-webkit-scrollbar {
   display: none;
+}
+
+@media (max-width: 640px) {
+  .section-card {
+    padding: 1rem;
+    border-radius: 1rem;
+  }
+
+  .section-card:hover,
+  .card-interactive:hover,
+  .btn-gradient:hover {
+    transform: none;
+  }
 }
 
 /* ---------- reduce-motion ---------- */

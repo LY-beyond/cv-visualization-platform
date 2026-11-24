@@ -3,7 +3,6 @@
  * 大模型不可用时自动回退离线规则答案。
  */
 
-import html2canvas from "html2canvas";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
@@ -16,6 +15,8 @@ import type {
   ParamSpec,
 } from "../api/types";
 import { chapters } from "../chapters/config";
+import ReportDialog from "../reports/ReportDialog";
+import { useExperimentStore } from "../stores/experimentStore";
 import { buildControls, useAssistantStore } from "./context";
 import { analyzeParams, answerQuestion, diagnoseText, explainCase, generateScript } from "./rules";
 
@@ -144,6 +145,7 @@ async function capturePage(panel: HTMLElement | null): Promise<string | null> {
   if (fab) fab.style.visibility = "hidden";
   try {
     const target = (document.querySelector("main") as HTMLElement | null) ?? document.body;
+    const { default: html2canvas } = await import("html2canvas");
     const canvas = await html2canvas(target, {
       backgroundColor: null,
       scale: 1,
@@ -172,6 +174,10 @@ export default function AssistantPanel() {
   const [shotEnabled, setShotEnabled] = useState(false);
   const [shotBusy, setShotBusy] = useState(false);
   const [caseCache, setCaseCache] = useState<CaseMeta[]>([]);
+  const [reportOpen, setReportOpen] = useState(false);
+  const reportSnapshot = useExperimentStore((state) =>
+    context?.caseId ? state.snapshots[context.caseId] : undefined,
+  );
 
   const nextId = useRef(1);
   const historyRef = useRef<{ role: "user" | "assistant"; content: string }[]>([]);
@@ -527,7 +533,10 @@ export default function AssistantPanel() {
                 key={item.id}
                 type="button"
                 disabled={loading}
-                onClick={() => void send(item.id, item.action, item.question, item.label)}
+                onClick={() => {
+                  if (item.id === "report") setReportOpen(true);
+                  else void send(item.id, item.action, item.question, item.label);
+                }}
                 className="rounded-lg border border-slate-200 px-2 py-1.5 text-xs text-slate-600 transition-colors hover:border-brand-300 hover:text-brand-700 disabled:opacity-50 dark:border-slate-700 dark:text-slate-300"
               >
                 {item.label}
@@ -644,6 +653,14 @@ export default function AssistantPanel() {
             </div>
           </footer>
         </aside>
+      )}
+
+      {reportOpen && (
+        <ReportDialog
+          snapshot={reportSnapshot}
+          chapterTitle={context?.chapterTitle}
+          onClose={() => setReportOpen(false)}
+        />
       )}
     </>
   );

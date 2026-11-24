@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 
 import { levelMeta, type LearningLevel, type LearningWorld, type WorldStyle } from "../chapters/learningPath";
+import { deriveLevelProgress, type ProgressState } from "../stores/progressStore";
 
 const MAP_HEIGHT = 344;
 const NODE_WIDTH = 96;
@@ -39,9 +40,10 @@ function segmentPath(points: Point[], index: number): string {
 
 type Status = "done" | "active" | "idle";
 
-function statusOf(level: LearningLevel, visitedCases: string[], completedLevels: string[]): Status {
-  if (completedLevels.includes(level.id)) return "done";
-  if (level.cases.some((item) => visitedCases.includes(item.caseId))) return "active";
+function statusOf(level: LearningLevel, progress: ProgressState): Status {
+  const derived = deriveLevelProgress(level, progress);
+  if (derived.complete) return "done";
+  if (derived.browsed > 0 || derived.terminalTasks > 0) return "active";
   return "idle";
 }
 
@@ -49,8 +51,7 @@ interface Props {
   world: LearningWorld;
   style: WorldStyle;
   startNumber: number;
-  visitedCases: string[];
-  completedLevels: string[];
+  progress: ProgressState;
   selectedId: string | null;
   onSelect: (levelId: string) => void;
   onEnter: (levelId: string) => void;
@@ -60,8 +61,7 @@ export default function PathWorldCard({
   world,
   style,
   startNumber,
-  visitedCases,
-  completedLevels,
+  progress,
   selectedId,
   onSelect,
   onEnter,
@@ -84,9 +84,13 @@ export default function PathWorldCard({
   const mapWidth = Math.max(viewport, minMapWidth);
   const points = buildPoints(world.levels.length, mapWidth);
 
-  const doneCount = world.levels.filter((level) => completedLevels.includes(level.id)).length;
+  const derivedLevels = world.levels.map((level) => deriveLevelProgress(level, progress));
+  const doneCount = derivedLevels.filter((item) => item.complete).length;
   const percent = Math.round((doneCount / world.levels.length) * 100);
-  const enterable = world.levels.filter((level) => level.cases.length > 0).length;
+  const browsedCases = derivedLevels.reduce((sum, item) => sum + item.browsed, 0);
+  const totalCases = derivedLevels.reduce((sum, item) => sum + item.totalCases, 0);
+  const terminalTasks = derivedLevels.reduce((sum, item) => sum + item.terminalTasks, 0);
+  const totalTasks = derivedLevels.reduce((sum, item) => sum + item.totalTasks, 0);
   const backgroundIndex = style.code.slice(-2);
 
   return (
@@ -124,10 +128,10 @@ export default function PathWorldCard({
             <strong>{world.levels.length}</strong>关卡
           </span>
           <span>
-            <strong>{enterable}</strong>已有入口
+            <strong>{browsedCases}/{totalCases}</strong>案例浏览
           </span>
           <span>
-            <strong>{doneCount}</strong>已完成
+            <strong>{terminalTasks}/{totalTasks}</strong>任务完成
           </span>
         </div>
       </div>
@@ -148,8 +152,8 @@ export default function PathWorldCard({
             {points.slice(1).map((_, index) => {
               const previous = world.levels[index];
               const current = world.levels[index + 1];
-              const previousStatus = statusOf(previous, visitedCases, completedLevels);
-              const currentStatus = statusOf(current, visitedCases, completedLevels);
+              const previousStatus = statusOf(previous, progress);
+              const currentStatus = statusOf(current, progress);
               const bothDone = previousStatus === "done" && currentStatus === "done";
               const highlighted =
                 bothDone ||
@@ -172,13 +176,16 @@ export default function PathWorldCard({
 
           {world.levels.map((level, index) => {
             const point = points[index];
-            const status = statusOf(level, visitedCases, completedLevels);
+            const status = statusOf(level, progress);
+            const levelProgress = derivedLevels[index];
             const selected = level.id === selectedId;
             const isFinal = index === world.levels.length - 1;
             const number = String(startNumber + index).padStart(2, "0");
             const kind = levelMeta[level.id]?.kind ?? "demo";
             const statusText =
-              status === "done" ? "已学习" : status === "active" ? "进行中" : kind === "real" ? "真实推理" : "机制演示";
+              status === "done"
+                ? levelProgress.taskComplete ? "任务通过" : "探索完成"
+                : status === "active" ? "进行中" : kind === "real" ? "真实推理" : "机制演示";
 
             return (
               <button
@@ -212,6 +219,9 @@ export default function PathWorldCard({
                 <em>{statusText}</em>
                 <span className="level-tooltip">
                   <i>{level.summary}</i>
+                </span>
+                <span className="sr-only">
+                  案例浏览 {levelProgress.browsed}/{levelProgress.totalCases}，任务 {levelProgress.terminalTasks}/{levelProgress.totalTasks}
                 </span>
               </button>
             );

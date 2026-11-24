@@ -4,14 +4,24 @@ import { Link } from "react-router-dom";
 import { activeChapters, chapterSteps } from "../chapters/config";
 import { learningLevels } from "../chapters/learningPath";
 import { labs } from "../data/labs";
+import { openCaseSearch } from "./search/CaseSearch";
 import { useDatasetStore } from "../stores/datasetStore";
 import { useModelStore } from "../stores/modelStore";
-import { useProgressStore } from "../stores/progressStore";
+import { deriveLevelProgress, progressPercent, useProgressStore } from "../stores/progressStore";
 
 export default function HomePage() {
   const { items: datasets, load: loadDatasets } = useDatasetStore();
   const { items: models, load: loadModels } = useModelStore();
-  const visitedChapters = useProgressStore((state) => state.visitedChapters);
+  const progress = useProgressStore();
+  const visitedChapters = progress.visitedChapters;
+  const pathCaseIds = new Set(learningLevels.flatMap((level) => level.cases.map((item) => item.caseId)));
+  const browsedCases = Array.from(pathCaseIds).filter((caseId) => progress.visitedCases.includes(caseId)).length;
+  const levelProgress = learningLevels.map((level) => deriveLevelProgress(level, progress));
+  const terminalTasks = levelProgress.reduce((sum, item) => sum + item.terminalTasks, 0);
+  const totalTasks = levelProgress.reduce((sum, item) => sum + item.totalTasks, 0);
+  const completedTaskLevels = levelProgress.filter((item) => item.taskComplete).length;
+  const taskLevelCount = levelProgress.filter((item) => item.totalTasks > 0).length;
+  const explorationLevels = levelProgress.filter((item) => item.totalTasks === 0 && item.explorationComplete).length;
 
   useEffect(() => {
     void loadDatasets();
@@ -48,6 +58,13 @@ export default function HomePage() {
           <p className="mt-4 max-w-2xl text-sm leading-relaxed text-slate-600 dark:text-slate-300 lg:text-base">
             每个模块拆成「概念与公式 → 算法拆解 → 交互实验 → 训练与结果」，按前置关系推进，一步只做一件事。
           </p>
+          <div className="mt-6 flex flex-wrap items-center gap-3">
+            <button type="button" onClick={openCaseSearch} className="btn-primary">
+              搜索全部案例
+              <kbd className="ml-2 rounded border border-white/30 px-1.5 py-0.5 text-[10px] font-normal">Ctrl K</kbd>
+            </button>
+            <span className="text-xs text-slate-500 dark:text-slate-500">支持章节、能力、难度与学习状态筛选</span>
+          </div>
 
           {/* 统计卡片 */}
           <div className="mt-8 grid grid-cols-2 gap-4 lg:grid-cols-4">
@@ -62,9 +79,16 @@ export default function HomePage() {
                   {stat.value}
                 </p>
                 <p className="mt-1 text-sm font-semibold text-slate-700 dark:text-slate-200">{stat.label}</p>
-                <p className="mt-0.5 text-xs text-slate-400">{stat.hint}</p>
+                <p className="mt-0.5 text-xs text-slate-500">{stat.hint}</p>
               </div>
             ))}
+          </div>
+
+          <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-3 rounded-2xl border border-white/60 bg-white/70 px-5 py-4 text-xs text-slate-600 backdrop-blur-sm dark:border-slate-800 dark:bg-slate-900/70 dark:text-slate-300" data-testid="home-learning-progress">
+            <span>案例浏览 <strong className="ml-1 text-brand-600 dark:text-brand-300">{browsedCases}/{pathCaseIds.size} · {progressPercent(browsedCases, pathCaseIds.size)}%</strong></span>
+            <span>任务完成 <strong className="ml-1 text-violet-600 dark:text-violet-300">{terminalTasks}/{totalTasks} 项</strong></span>
+            <span>任务关卡 {completedTaskLevels}/{taskLevelCount} · 探索完成 {explorationLevels} 关</span>
+            <Link to="/path" className="ml-auto font-semibold text-brand-600 hover:underline dark:text-brand-300">继续学习 →</Link>
           </div>
         </div>
       </section>
@@ -76,7 +100,7 @@ export default function HomePage() {
             <h2 className="text-2xl font-bold text-slate-900 dark:text-white">
               <span className="text-gradient-brand">课程模块</span>
             </h2>
-            <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+            <p className="mt-1 text-sm text-slate-500 dark:text-slate-500">
               共 {activeChapters.length} 个模块，卡片上标注了步骤与前置模块。
             </p>
           </div>
@@ -106,7 +130,7 @@ export default function HomePage() {
                         已访问
                       </span>
                     )}
-                    <span className="badge bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                    <span className="badge bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-500">
                       {steps.length} 步
                     </span>
                   </span>
@@ -114,27 +138,27 @@ export default function HomePage() {
                 <h3 className="mt-2 text-lg font-bold text-slate-900 transition-colors duration-200 group-hover:text-gradient-brand dark:text-white">
                   {chapter.title}
                 </h3>
-                <p className="text-xs text-slate-400">{chapter.subtitle}</p>
+                <p className="text-xs text-slate-500">{chapter.subtitle}</p>
                 <div className="mt-3 flex flex-wrap gap-1.5">
                   {steps.map((step) => (
                     <span
                       key={step.key}
-                      className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-500 dark:bg-slate-800 dark:text-slate-400"
+                      className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600 dark:bg-slate-800 dark:text-slate-500"
                     >
                       {step.label}
                     </span>
                   ))}
                 </div>
-                <p className="mt-3 line-clamp-2 text-sm leading-relaxed text-slate-500 dark:text-slate-400">
+                <p className="mt-3 line-clamp-2 text-sm leading-relaxed text-slate-500 dark:text-slate-500">
                   {chapter.description}
                 </p>
                 <div className="mt-auto flex items-center justify-between gap-2 pt-4 text-xs">
                   {prerequisites.length === 0 ? (
-                    <span className="text-slate-400">无前置要求</span>
+                    <span className="text-slate-500">无前置要求</span>
                   ) : prerequisitesDone ? (
-                    <span className="text-emerald-600 dark:text-emerald-300">前置已完成</span>
+                    <span className="text-emerald-600 dark:text-emerald-300">前置已浏览</span>
                   ) : (
-                    <span className="text-amber-600 dark:text-amber-300">
+                    <span className="text-amber-700 dark:text-amber-300">
                       建议先学：{prerequisites.map((item) => item.order).join(" · ")}
                     </span>
                   )}
@@ -155,21 +179,21 @@ export default function HomePage() {
         </div>
         <div className="grid gap-4 md:grid-cols-3">
           <Link to="/path" className="card-interactive p-5">
-            <p className="font-mono text-xs text-slate-400">PATH</p>
+            <p className="font-mono text-xs text-slate-500">PATH</p>
             <p className="mt-1 text-base font-semibold text-slate-900 dark:text-white">学习路径</p>
-            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-500">
               {learningLevels.length} 个关卡，把案例按前置关系串起来。
             </p>
           </Link>
           <Link to="/graph" className="card-interactive p-5">
-            <p className="font-mono text-xs text-slate-400">GRAPH</p>
+            <p className="font-mono text-xs text-slate-500">GRAPH</p>
             <p className="mt-1 text-base font-semibold text-slate-900 dark:text-white">知识图谱</p>
-            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">查看模块、任务与模型之间的依赖关系。</p>
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-500">查看模块、任务与模型之间的依赖关系。</p>
           </Link>
           <Link to="/labs" className="card-interactive p-5">
-            <p className="font-mono text-xs text-slate-400">LABS</p>
+            <p className="font-mono text-xs text-slate-500">LABS</p>
             <p className="mt-1 text-base font-semibold text-slate-900 dark:text-white">上机实验中心</p>
-            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-500">
               {labs.length} 次上机实验的过程与结果图。
             </p>
           </Link>

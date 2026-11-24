@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import cv2
 import numpy as np
 
-from app.cases.base import BaseCase
+from app.cases.base import BaseCase, DecodedCaseInputs
 from app.cases.imaging import (
     chart_item,
     colorize,
+    decode_extended_image,
+    decode_seed_mask,
     image_item,
     load_image,
     param_float,
@@ -108,46 +110,180 @@ def _cut_energy(image: np.ndarray, labels: np.ndarray, centers: np.ndarray) -> T
     return data, smooth, data + 0.5 * smooth
 
 
+_NCUT_MAX_SIDE = 40
+_NCUT_SIGMA_COLOR = 0.18
+_NCUT_SIGMA_SPACE = 0.22
+
+
+def _ncut_partition(z: np.ndarray, weights: np.ndarray) -> Tuple[np.ndarray, float]:
+    """按 Fiedler 向量排序尝试切分点，返回 Ncut 最小的二分方案。"""
+    order = np.argsort(z)
+    best_mask = np.zeros(len(z), dtype=bool)
+    best_value = float("inf")
+    total = float(weights.sum())
+    for quantile in np.linspace(0.15, 0.85, 15):
+        index = int(round(float(quantile) * (len(z) - 1)))
+        cut = z <= z[order[index]]
+        if cut.all() or not cut.any():
+            continue
+        cut_ab = float(weights[np.ix_(cut, ~cut)].sum())
+        assoc_a = float(weights[cut].sum())
+        assoc_b = total - assoc_a
+        if assoc_a <= 0.0 or assoc_b <= 0.0:
+            continue
+        value = cut_ab / assoc_a + cut_ab / assoc_b
+        if value < best_value:
+            best_value = value
+            best_mask = cut
+    return best_mask, best_value
+
+
+def _ncut_binary(image: np.ndarray) -> Dict[str, Any]:
+    """受限小图上的真实 NCut：颜色/空间亲和矩阵 + 归一化拉普拉斯谱二分。"""
+    height, width = image.shape[:2]
+    scale = min(1.0, _NCUT_MAX_SIDE / float(max(height, width)))
+    work_w = max(16, int(round(width * scale)))
+    work_h = max(16, int(round(height * scale)))
+    work = cv2.resize(image, (work_w, work_h), interpolation=cv2.INTER_AREA)
+
+    lab = cv2.cvtColor(work, cv2.COLOR_BGR2LAB).astype(np.float32) / 255.0
+    grid_y, grid_x = np.mgrid[0:work_h, 0:work_w]
+    color = lab.reshape(-1, 3)
+    space = np.stack([
+        grid_x.reshape(-1) / max(1, work_w - 1),
+        grid_y.reshape(-1) / max(1, work_h - 1),
+    ], axis=1).astype(np.float32)
+
+    color_d2 = np.sum((color[:, None, :] - color[None, :, :]) ** 2, axis=2)
+    space_d2 = np.sum((space[:, None, :] - space[None, :, :]) ** 2, axis=2)
+    weights = np.exp(-color_d2 / (2.0 * _NCUT_SIGMA_COLOR ** 2)
+                     - space_d2 / (2.0 * _NCUT_SIGMA_SPACE ** 2))
+    np.fill_diagonal(weights, 0.0)
+
+    degree = weights.sum(axis=1)
+    inv_sqrt = 1.0 / np.sqrt(np.maximum(degree, 1e-12))
+    laplacian = np.eye(weights.shape[0], dtype=np.float64) - weights * inv_sqrt[:, None] * inv_sqrt[None, :]
+    eigenvalues, eigenvectors = np.linalg.eigh(laplacian)
+    fiedler = eigenvectors[:, 1] * inv_sqrt
+    side, cut_value = _ncut_partition(fiedler, weights)
+
+    mask2d = side.reshape(work_h, work_w)
+    border = np.zeros((work_h, work_w), dtype=bool)
+    border[0, :] = border[-1, :] = True
+    border[:, 0] = border[:, -1] = True
+    if float(mask2d[border].mean()) > 0.5:
+        mask2d = ~mask2d
+
+    span = max(float(fiedler.max()) - float(fiedler.min()), 1e-9)
+    z_norm = ((fiedler - float(fiedler.min())) / span).reshape(work_h, work_w)
+    z_vis = np.clip(np.stack([
+        z_norm * 200.0 + 30.0,
+        235.0 - z_norm * 170.0,
+        90.0 + 80.0 * (1.0 - z_norm),
+    ], axis=-1), 0, 255).astype(np.uint8)
+
+    return {
+        "work": work,
+        "fg": mask2d,
+        "ncut": cut_value,
+        "eigenvalues": eigenvalues[:8],
+        "size": (work_w, work_h),
+        "nodes": int(weights.shape[0]),
+        "z_vis": z_vis,
+    }
+
+
 class GraphCutSegCase(BaseCase):
-    """图模型与交互分割：GrabCut 真实迭代 / GraphCut、Ncut 聚类近似。"""
+    """图模型与交互分割：GrabCut 真实最小割、真实 NCut 与颜色聚类近似对照。"""
+
+    supported_inputs = ("left", "mask")
 
     def execute(self, params: Dict[str, Any], image: Any = None) -> CaseOutput:
-        method = param_str(params, "method", "graphcut").lower()
-        if method not in ("graphcut", "ncut", "grabcut"):
-            method = "graphcut"
+        method = param_str(params, "method", "grabcut").lower()
+        if method == "graphcut":
+            method = "grabcut"
+        if method not in ("grabcut", "ncut", "approx"):
+            method = "grabcut"
         fg_scale = param_float(params, "fg_scale", 0.7, 0.4, 0.95)
         iterations = param_int(params, "iterations", 5, 1, 10)
 
-        if method != "grabcut":
-            return self._color_cut(method, iterations, _bimodal_image())
+        if method == "approx":
+            return self._color_cut("graphcut", iterations, _bimodal_image())
+        if method == "ncut":
+            return self._ncut(_bimodal_image())
+        return self._grabcut(load_image(image, _graph_image()), None, iterations, fg_scale)
 
-        src = load_image(image, _graph_image())
+    def execute_extended(
+        self,
+        params: Dict[str, Any],
+        image: Any = None,
+        inputs: Optional[DecodedCaseInputs] = None,
+    ) -> CaseOutput:
+        if inputs is None or not inputs.provided():
+            return self.execute(params, image)
+        if not inputs.left:
+            raise ValueError("画笔种子分割需要同时提供 left 图像")
+        if not inputs.mask:
+            raise ValueError("画笔种子分割需要同时提供 mask 种子掩码")
+        src = decode_extended_image(inputs.left, "分割输入图像")
+        seeds = decode_seed_mask(inputs.mask, src.shape[:2])
+        iterations = param_int(params, "iterations", 5, 1, 10)
+        fg_scale = param_float(params, "fg_scale", 0.7, 0.4, 0.95)
+        return self._grabcut(src, seeds, iterations, fg_scale)
+
+    def _grabcut(self, src: np.ndarray, seeds: Optional[np.ndarray],
+                 iterations: int, fg_scale: float) -> CaseOutput:
         small, _ = _downscale(src, 360)
         height, width = small.shape[:2]
-        box_w = max(8, int(width * fg_scale))
-        box_h = max(8, int(height * fg_scale))
-        x0 = (width - box_w) // 2
-        y0 = (height - box_h) // 2
-        x1, y1 = x0 + box_w, y0 + box_h
-
-        seed_vis = (small.astype(np.float32) * 0.35).astype(np.uint8)
-        inside = np.zeros((height, width), dtype=bool)
-        inside[y0:y1, x0:x1] = True
-        seed_vis[inside] = np.clip(
-            0.35 * small[inside].astype(np.float32) + 0.65 * np.array([0, 165, 255], dtype=np.float32),
-            0, 255).astype(np.uint8)
-        seed_vis[~inside] = np.clip(
-            0.35 * small[~inside].astype(np.float32) + 0.65 * np.array([140, 70, 40], dtype=np.float32),
-            0, 255).astype(np.uint8)
-        cv2.rectangle(seed_vis, (x0, y0), (x1 - 1, y1 - 1), (255, 255, 255), 1, cv2.LINE_AA)
+        if seeds is not None and seeds.shape != (height, width):
+            seeds = cv2.resize(seeds, (width, height), interpolation=cv2.INTER_NEAREST)
 
         mask = np.zeros((height, width), dtype=np.uint8)
         bgd_model = np.zeros((1, 65), dtype=np.float64)
         fgd_model = np.zeros((1, 65), dtype=np.float64)
         ratios: List[float] = []
+        if seeds is None:
+            box_w = max(8, int(width * fg_scale))
+            box_h = max(8, int(height * fg_scale))
+            x0 = (width - box_w) // 2
+            y0 = (height - box_h) // 2
+            x1, y1 = x0 + box_w, y0 + box_h
+
+            seed_vis = (small.astype(np.float32) * 0.35).astype(np.uint8)
+            inside = np.zeros((height, width), dtype=bool)
+            inside[y0:y1, x0:x1] = True
+            seed_vis[inside] = np.clip(
+                0.35 * small[inside].astype(np.float32) + 0.65 * np.array([0, 165, 255], dtype=np.float32),
+                0, 255).astype(np.uint8)
+            seed_vis[~inside] = np.clip(
+                0.35 * small[~inside].astype(np.float32) + 0.65 * np.array([140, 70, 40], dtype=np.float32),
+                0, 255).astype(np.uint8)
+            cv2.rectangle(seed_vis, (x0, y0), (x1 - 1, y1 - 1), (255, 255, 255), 1, cv2.LINE_AA)
+            init_mode = cv2.GC_INIT_WITH_RECT
+            init_rect: Optional[Tuple[int, int, int, int]] = (x0, y0, box_w, box_h)
+            seed_source = "矩形框种子"
+            seed_counts = {"前景种子": 0, "背景种子": 0}
+            box_note = f"({x0}, {y0}) {box_w} × {box_h}"
+        else:
+            fg_seed = seeds == 1
+            bg_seed = seeds == 2
+            seed_vis = small.copy()
+            seed_vis[fg_seed] = np.clip(
+                0.3 * small[fg_seed].astype(np.float32) + 0.7 * np.array([40, 210, 90], dtype=np.float32),
+                0, 255).astype(np.uint8)
+            seed_vis[bg_seed] = np.clip(
+                0.3 * small[bg_seed].astype(np.float32) + 0.7 * np.array([60, 60, 235], dtype=np.float32),
+                0, 255).astype(np.uint8)
+            mask[:] = cv2.GC_PR_BGD
+            mask[fg_seed] = cv2.GC_FGD
+            mask[bg_seed] = cv2.GC_BGD
+            init_mode = cv2.GC_INIT_WITH_MASK
+            init_rect = None
+            seed_source = "画笔种子掩码"
+            seed_counts = {"前景种子": int(fg_seed.sum()), "背景种子": int(bg_seed.sum())}
+            box_note = "无（使用画笔种子）"
         try:
-            cv2.grabCut(small, mask, (x0, y0, box_w, box_h), bgd_model, fgd_model, 1,
-                        cv2.GC_INIT_WITH_RECT)
+            cv2.grabCut(small, mask, init_rect, bgd_model, fgd_model, 1, init_mode)
             for _ in range(iterations):
                 cv2.grabCut(small, mask, None, bgd_model, fgd_model, 1, cv2.GC_INIT_WITH_MASK)
                 ratios.append(float(np.isin(mask, (cv2.GC_FGD, cv2.GC_PR_FGD)).mean()))
@@ -191,8 +327,11 @@ class GraphCutSegCase(BaseCase):
 
         metrics = {
             "实现方式": "OpenCV GrabCut（GMM + 迭代最小割）",
+            "种子来源": seed_source,
+            "前景种子像素": seed_counts["前景种子"],
+            "背景种子像素": seed_counts["背景种子"],
             "迭代次数": iterations,
-            "前景框": f"({x0}, {y0}) {box_w} × {box_h}",
+            "前景框": box_note,
             "前景像素占比": f"{fg_ratio * 100:.1f}%",
             "背景像素占比": f"{bg_ratio * 100:.1f}%",
             "边界能量（梯度均值）": round(boundary_energy, 1),
@@ -201,7 +340,10 @@ class GraphCutSegCase(BaseCase):
             {"title": "① 构图", "description": "把像素视为图节点，四邻域像素之间建立边，构成带权无向图。",
              "formula": "G = (V, E), V = {p}, E = {(p, q) | p ~ q}",
              "image": to_data_url(small)},
-            {"title": "② 定义数据项与平滑项", "description": "矩形框外标记为确定背景，框内为可能前景，GMM 拟合颜色分布形成数据项。",
+            {"title": "② 定义数据项与平滑项",
+             "description": ("矩形框外标记为确定背景，框内为可能前景，GMM 拟合颜色分布形成数据项。"
+                             if seeds is None else
+                             "画笔前景/背景种子作为确定标签，其余像素为可能背景，GMM 拟合颜色分布形成数据项。"),
              "formula": "E = Σ D_p(l_p) + λ Σ [l_p ≠ l_q] · exp(−β‖I_p − I_q‖²)"},
             {"title": "③ 迭代最小割", "description": f"调用 cv2.grabCut 执行 {iterations} 轮真实 GMM 迭代与最小割求解。",
              "formula": "l* = argmin_l E(l)",
@@ -212,14 +354,87 @@ class GraphCutSegCase(BaseCase):
              "formula": "M(p) = 1 if l_p ∈ {FGD, PR_FGD} else 0",
              "image": to_data_url(mask_vis)},
         ]
+        seed_caption = ("橙色=可能前景（框内），蓝色=确定背景（框外）" if seeds is None
+                        else "绿色=画笔前景种子，红色=画笔背景种子，灰色为未知像素")
         images = [
             image_item("原始图像", small),
-            image_item("种子标记图", seed_vis, "橙色=可能前景（框内），蓝色=确定背景（框外）"),
+            image_item("种子标记图", seed_vis, seed_caption),
             image_item("分割 Mask", mask_vis, "白色为 GrabCut 判定的前景"),
             image_item("前景抠图", cutout, "背景置黑后的前景像素"),
         ]
+        message = ("画笔种子直接接入 cv2.grabCut 的 INIT_WITH_MASK，未涂画区域按可能背景处理，"
+                   "可切换回矩形框或 NCut 对照。" if seeds is not None else
+                   "GrabCut 使用矩形种子与 GMM 迭代最小割；缩小前景框可减少背景像素被误纳入。")
+        return CaseOutput(images=images, charts=charts, steps=steps, metrics=metrics, message=message)
+
+    def _ncut(self, src: np.ndarray) -> CaseOutput:
+        """受限小图上的真实 Normalized Cut：亲和矩阵 + 归一化拉普拉斯谱二分。"""
+        display, _ = _downscale(src, 360)
+        result = _ncut_binary(display)
+        work = result["work"]
+        fg_small = result["fg"]
+        display_h, display_w = display.shape[:2]
+        foreground = cv2.resize(
+            fg_small.astype(np.uint8), (display_w, display_h),
+            interpolation=cv2.INTER_NEAREST).astype(bool)
+        mask_vis = foreground.astype(np.uint8) * 255
+        cutout = display.copy()
+        cutout[~foreground] = (0, 0, 0)
+
+        palette = np.where(fg_small[..., None], np.array([70, 90, 235], dtype=np.float32),
+                           np.array([80, 80, 88], dtype=np.float32))
+        partition_vis = np.clip(0.45 * work.astype(np.float32) + 0.55 * palette, 0, 255).astype(np.uint8)
+
+        eigenvalues = result["eigenvalues"]
+        spectrum = {
+            "tooltip": {"trigger": "axis"},
+            "grid": {"left": 48, "right": 20, "top": 28, "bottom": 30},
+            "xAxis": {"type": "category", "name": "序号",
+                      "data": [str(index + 1) for index in range(len(eigenvalues))]},
+            "yAxis": {"type": "value", "name": "特征值"},
+            "series": [{
+                "type": "bar",
+                "data": [round(float(value), 6) for value in eigenvalues],
+                "itemStyle": {"color": "#7c3aed"},
+            }],
+        }
+
+        metrics = {
+            "实现方式": "Normalized Cut（归一化拉普拉斯谱二分）",
+            "工作尺寸": f"{result['size'][0]} × {result['size'][1]}",
+            "图节点数": result["nodes"],
+            "簇数 K": 2,
+            "Ncut 值": round(float(result["ncut"]), 5),
+            "前景像素占比": f"{float(foreground.mean()) * 100:.1f}%",
+            "背景像素占比": f"{(1.0 - float(foreground.mean())) * 100:.1f}%",
+            "第二小特征值": round(float(eigenvalues[1]), 6) if len(eigenvalues) > 1 else 0.0,
+        }
+        steps = [
+            {"title": "① 构图", "description": f"把图像缩到工作尺寸 {result['size'][0]}×{result['size'][1]}，"
+                                            f"以 {result['nodes']} 个像素为节点构造带权无向图。",
+             "formula": "w(p, q) = exp(−‖I_p − I_q‖² / 2σ_c²) · exp(−‖p − q‖² / 2σ_s²)",
+             "image": to_data_url(work)},
+            {"title": "② 度矩阵与归一化拉普拉斯", "description": "按行求和得到度矩阵 D，构造对称归一化拉普拉斯 L_sym。",
+             "formula": "D = diag(Σ_q w(p, q)),  L_sym = I − D^(−1/2) W D^(−1/2)"},
+            {"title": "③ 求第二小特征向量", "description": "L_sym 的第二小特征值对应 Fiedler 向量，其正负号给出二分方案。",
+             "formula": "L_sym y = λ y,  z = D^(−1/2) y",
+             "image": to_data_url(result["z_vis"])},
+            {"title": "④ 阈值搜索", "description": "在 z 的分位数上尝试切分点，选择 Ncut 最小的二分方案。",
+             "formula": "Ncut(A, B) = cut(A, B) / assoc(A, V) + cut(A, B) / assoc(B, V)"},
+            {"title": "⑤ 输出 Mask 与抠图", "description": "把工作尺寸标签最近邻放大回显示尺寸，边缘多像素为工作尺寸精度限制。",
+             "formula": "M(p) = 1 if p ∈ 前景分区 else 0",
+             "image": to_data_url(mask_vis)},
+        ]
+        images = [
+            image_item("原始图像", display),
+            image_item("Ncut 二分结果（工作尺寸）", partition_vis, "蓝色为前景分区，灰色为背景分区"),
+            image_item("分割 Mask", mask_vis, "由工作尺寸标签最近邻放大得到"),
+            image_item("前景抠图", cutout, "背景置黑后的前景像素"),
+        ]
+        charts = [chart_item("归一化拉普拉斯前 8 个特征值", spectrum)]
         return CaseOutput(images=images, charts=charts, steps=steps, metrics=metrics,
-                          message="GrabCut 使用矩形种子与 GMM 迭代最小割；缩小前景框可减少背景像素被误纳入。")
+                          message="NCut 在受限小图上求解真实归一化割，标签放大会出现块状边缘；"
+                                  "大规模像素与多簇递归不在本实验范围内。")
 
     def _color_cut(self, method: str, iterations: int, src: np.ndarray,
                    note: str = "") -> CaseOutput:

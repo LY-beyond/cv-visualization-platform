@@ -98,6 +98,14 @@ export interface ModelMeta {
   implemented: boolean;
 }
 
+export type CaseInputName = "left" | "right" | "mask";
+
+export interface CaseInputs {
+  left?: string | null;
+  right?: string | null;
+  mask?: string | null;
+}
+
 export interface CaseMeta {
   id: string;
   name: string;
@@ -106,11 +114,13 @@ export interface CaseMeta {
   implementation: "backend" | "frontend" | "hybrid";
   params: ParamSpec[];
   implemented: boolean;
+  supported_inputs: CaseInputName[];
 }
 
 export interface CaseRequest {
   params: Record<string, unknown>;
   image?: string | null;
+  inputs?: CaseInputs | null;
   dataset_id?: string | null;
   sample_index?: number | null;
 }

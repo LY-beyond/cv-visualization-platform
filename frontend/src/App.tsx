@@ -1,25 +1,32 @@
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { lazy, Suspense } from "react";
+import { BrowserRouter, Route, Routes } from "react-router-dom";
 
-import ChapterCaseStep from "./components/chapters/ChapterCaseStep";
-import ChapterConceptStep from "./components/chapters/ChapterConceptStep";
-import ChapterLabStep from "./components/chapters/ChapterLabStep";
-import ChapterMechanismStep from "./components/chapters/ChapterMechanismStep";
-import ChapterTrainStep from "./components/chapters/ChapterTrainStep";
-import ChapterHomePage from "./components/chapters/ChapterHomePage";
-import ModuleShell from "./components/chapters/ModuleShell";
-import HomePage from "./components/HomePage";
 import Layout from "./components/Layout";
-import GraphView from "./pages/GraphView";
-import LearningPathPage from "./pages/LearningPathPage";
-import LabsPage from "./pages/LabsPage";
-import LabDetailPage from "./pages/LabDetailPage";
+
+const ChapterCaseStep = lazy(() => import("./components/chapters/ChapterCaseStep"));
+const ChapterConceptStep = lazy(() => import("./components/chapters/ChapterConceptStep"));
+const ChapterLabStep = lazy(() => import("./components/chapters/ChapterLabStep"));
+const ChapterMechanismStep = lazy(() => import("./components/chapters/ChapterMechanismStep"));
+const ChapterTrainStep = lazy(() => import("./components/chapters/ChapterTrainStep"));
+const ChapterHomePage = lazy(() => import("./components/chapters/ChapterHomePage"));
+const ModuleShell = lazy(() => import("./components/chapters/ModuleShell"));
+const HomePage = lazy(() => import("./components/HomePage"));
+const NotFoundPage = lazy(() => import("./pages/NotFoundPage"));
+const GraphView = lazy(() => import("./pages/GraphView"));
+const LearningPathPage = lazy(() => import("./pages/LearningPathPage"));
+const LabsPage = lazy(() => import("./pages/LabsPage"));
+const LabDetailPage = lazy(() => import("./pages/LabDetailPage"));
 
 export default function App() {
   // 生产构建部署在 /app 下，路由需要同步 basename
   const basename = import.meta.env.BASE_URL.replace(/\/$/, "");
   return (
-    <BrowserRouter basename={basename}>
-      <Routes>
+    <BrowserRouter
+      basename={basename}
+      future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
+    >
+      <Suspense fallback={<p role="status" className="p-8 text-center text-sm text-slate-500">正在加载页面…</p>}>
+        <Routes>
         <Route element={<Layout />}>
           <Route path="/" element={<HomePage />} />
           <Route path="/path" element={<LearningPathPage />} />
@@ -34,9 +41,10 @@ export default function App() {
             <Route path="case/:caseId" element={<ChapterCaseStep />} />
             <Route path="train" element={<ChapterTrainStep />} />
           </Route>
-          <Route path="*" element={<Navigate to="/" replace />} />
+          <Route path="*" element={<NotFoundPage />} />
         </Route>
-      </Routes>
+        </Routes>
+      </Suspense>
     </BrowserRouter>
   );
 }

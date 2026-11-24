@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import type { CSSProperties } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 
 import { api } from "../api/client";
 import { findChapter } from "../chapters/config";
@@ -14,8 +14,10 @@ import {
   type LearningLevel,
 } from "../chapters/learningPath";
 import PathWorldCard from "../path/PathWorldCard";
+import LevelTaskPanel from "../components/learning/LevelTaskPanel";
+import { getLevelTasks } from "../chapters/learningTasks";
 import "../path/learningPath.css";
-import { progressPercent, useProgressStore } from "../stores/progressStore";
+import { deriveLevelProgress, progressPercent, useProgressStore } from "../stores/progressStore";
 
 /** 全局关卡编号：跨世界连续递增。 */
 const worldStartNumbers = (() => {
@@ -29,8 +31,12 @@ const worldStartNumbers = (() => {
 
 export default function LearningPathPage() {
   const navigate = useNavigate();
-  const { visitedCases, completedLevels, lastCase, reset } = useProgressStore();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const progress = useProgressStore();
+  const { visitedCases, completedLevels, lastCase, reset } = progress;
   const [selectedId, setSelectedId] = useState<string | null>(() => {
+    const queryLevel = searchParams.get("level");
+    if (queryLevel && findLevel(queryLevel)) return queryLevel;
     if (lastCase) {
       const current = learningLevels.find((level) =>
         level.cases.some((item) => item.caseId === lastCase.caseId),
@@ -40,6 +46,11 @@ export default function LearningPathPage() {
     return learningLevels[0]?.id ?? null;
   });
   const [knownIds, setKnownIds] = useState<Set<string> | null>(null);
+
+  useEffect(() => {
+    const queryLevel = searchParams.get("level");
+    if (queryLevel && findLevel(queryLevel)) setSelectedId(queryLevel);
+  }, [searchParams]);
 
   useEffect(() => {
     api.cases
@@ -67,33 +78,88 @@ export default function LearningPathPage() {
     return { total, done, demo, real, chapters };
   }, [completedLevels]);
 
+  const progressByLevel = useMemo(
+    () => new Map(learningLevels.map((level) => [level.id, deriveLevelProgress(level, progress)])),
+    [progress],
+  );
+  const taskStats = useMemo(() => {
+    const taskLevels = learningLevels.filter((level) => getLevelTasks(level.id));
+    return {
+      completeLevels: taskLevels.filter((level) => progressByLevel.get(level.id)?.taskComplete).length,
+      totalLevels: taskLevels.length,
+      terminalTasks: taskLevels.reduce((sum, level) => sum + (progressByLevel.get(level.id)?.terminalTasks ?? 0), 0),
+      totalTasks: taskLevels.reduce((sum, level) => sum + (progressByLevel.get(level.id)?.totalTasks ?? 0), 0),
+    };
+  }, [progressByLevel]);
+
   const selected = selectedId ? findLevel(selectedId) ?? null : null;
+  const selectedProgress = selected ? progressByLevel.get(selected.id) : undefined;
+  const unmetPrerequisites = selected
+    ? selected.prerequisites.filter((id) => !progressByLevel.get(id)?.complete)
+    : [];
   const selectedWorld = selected ? findWorldOfLevel(selected.id) : undefined;
   const selectedStyle = selectedWorld ? worldStyles[selectedWorld.id] : undefined;
   const selectedNumber = selected
     ? String(learningLevels.findIndex((level) => level.id === selected.id) + 1).padStart(2, "0")
     : "";
 
+  const selectLevel = (levelId: string) => {
+    setSelectedId(levelId);
+    setSearchParams({ level: levelId });
+  };
+
   const enterLevel = (level: LearningLevel) => {
     const target = level.cases.find((item) => !visitedCases.includes(item.caseId)) ?? level.cases[0];
     if (!target) return;
-    navigate(`/chapters/${target.chapterId}#case-${target.caseId}`);
+    navigate(`/chapters/${target.chapterId}/case/${target.caseId}`);
   };
 
   const focusWorld = (worldId: string) => {
     const world = learningWorlds.find((item) => item.id === worldId);
     if (!world) return;
-    if (world.levels[0]) setSelectedId(world.levels[0].id);
+    if (world.levels[0]) selectLevel(world.levels[0].id);
     document.getElementById(worldId)?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 
+  const openNextTask = (level: LearningLevel) => {
+    const target = level.cases.find((item) => !visitedCases.includes(item.caseId)) ?? level.cases[0];
+    if (!target) return;
+    const nextTask = getLevelTasks(level.id)?.tasks.find((task) => {
+      const evidence = progress.taskEvidence[`${level.id}:${task.id}`];
+      return evidence?.status !== "passed" && evidence?.status !== "submitted";
+    });
+    const query = nextTask ? `?level=${level.id}&task=${nextTask.id}` : "";
+    navigate(`/chapters/${target.chapterId}/case/${target.caseId}${query}`);
+  };
+
   const continueLearning = () => {
-    if (lastCase) {
-      navigate(`/chapters/${lastCase.chapterId}#case-${lastCase.caseId}`);
+    const recentLevel = lastCase
+      ? learningLevels.find((level) => level.cases.some((item) => item.caseId === lastCase.caseId))
+      : undefined;
+    const anchor = selected ?? recentLevel;
+    const prerequisite = anchor?.prerequisites
+      .map((id) => findLevel(id))
+      .find((level) => level && !progressByLevel.get(level.id)?.complete);
+    if (prerequisite) {
+      openNextTask(prerequisite);
       return;
     }
-    const firstLevel = learningLevels.find((level) => level.cases.length > 0);
-    if (firstLevel) enterLevel(firstLevel);
+    const nextTaskLevel = learningLevels.find((level) =>
+      getLevelTasks(level.id) &&
+      !progressByLevel.get(level.id)?.complete &&
+      level.prerequisites.every((id) => progressByLevel.get(id)?.complete),
+    );
+    if (nextTaskLevel) {
+      openNextTask(nextTaskLevel);
+      return;
+    }
+    if (lastCase) {
+      navigate(`/chapters/${lastCase.chapterId}/case/${lastCase.caseId}`);
+      return;
+    }
+    const nextLevel = learningLevels.find((level) => level.cases.length > 0 && !progressByLevel.get(level.id)?.complete)
+      ?? learningLevels.find((level) => level.cases.length > 0);
+    if (nextLevel) enterLevel(nextLevel);
   };
 
   const worldTouched = (worldId: string) => {
@@ -143,12 +209,16 @@ export default function LearningPathPage() {
               继续学习
             </button>
           </div>
-          <div className="cv-quest-progress">
+          <div className="cv-quest-progress" data-testid="path-learning-progress">
             <span>
-              案例进度
+              案例浏览
               <b>
                 {visitedInPath.length}/{pathCaseIds.length} · {percent}%
               </b>
+            </span>
+            <span>
+              任务完成
+              <b>{taskStats.terminalTasks}/{taskStats.totalTasks} 项 · {taskStats.completeLevels}/{taskStats.totalLevels} 关</b>
             </span>
             <i>
               <b style={{ width: `${percent}%` }} />
@@ -208,10 +278,9 @@ export default function LearningPathPage() {
                 world={world}
                 style={worldStyles[world.id]}
                 startNumber={worldStartNumbers[worldIndex]}
-                visitedCases={visitedCases}
-                completedLevels={completedLevels}
+                progress={progress}
                 selectedId={selectedId}
-                onSelect={setSelectedId}
+                onSelect={selectLevel}
                 onEnter={(levelId) => {
                   const level = findLevel(levelId);
                   if (level) enterLevel(level);
@@ -233,9 +302,9 @@ export default function LearningPathPage() {
                 </span>
                 <h2>{selected.title}</h2>
                 <strong className="cv-level-status">
-                  {completedLevels.includes(selected.id)
-                    ? "已学习"
-                    : selected.cases.some((item) => visitedCases.includes(item.caseId))
+                  {selectedProgress?.complete
+                    ? selectedProgress.taskComplete ? "任务通过" : "探索完成"
+                    : (selectedProgress?.browsed ?? 0) > 0
                       ? "进行中"
                       : levelMeta[selected.id]?.kind === "real"
                         ? "真实推理"
@@ -252,6 +321,17 @@ export default function LearningPathPage() {
               </div>
 
               <p className="cv-level-task">{selected.task}</p>
+
+              <div className="my-4">
+                <LevelTaskPanel levelId={selected.id} />
+              </div>
+
+              {unmetPrerequisites.length > 0 && (
+                <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-800 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-200" data-testid="prerequisite-guidance">
+                  <strong>前置尚未完成：</strong>
+                  {unmetPrerequisites.map((id) => findLevel(id)?.title ?? id).join("、")}。建议先点击下方前置关卡补齐任务；当前案例仍可自由浏览，不作硬锁。
+                </div>
+              )}
 
               <dl className="cv-level-detail-list">
                 <div>
@@ -287,7 +367,7 @@ export default function LearningPathPage() {
                           key={prerequisite}
                           type="button"
                           className="cv-level-prereq"
-                          onClick={() => setSelectedId(prerequisite)}
+                          onClick={() => selectLevel(prerequisite)}
                         >
                           {findLevel(prerequisite)?.title ?? prerequisite}
                         </button>
@@ -312,7 +392,7 @@ export default function LearningPathPage() {
                         <button
                           key={item.caseId}
                           type="button"
-                          onClick={() => navigate(`/chapters/${item.chapterId}#case-${item.caseId}`)}
+                          onClick={() => navigate(`/chapters/${item.chapterId}/case/${item.caseId}`)}
                         >
                           <span>
                             {item.label ?? item.caseId}

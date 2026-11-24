@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 
 import type { DatasetMeta, ModelMeta, ParamSpec, TrainTaskInfo } from "../api/types";
+import { compactParameters } from "../experiments/types";
+import { useExperimentStore } from "../stores/experimentStore";
 import { useTaskStore } from "../stores/taskStore";
 
 const STATE_TEXT: Record<TrainTaskInfo["state"], string> = {
@@ -39,6 +41,7 @@ export default function TrainingPanel({
   models,
 }: TrainingPanelProps) {
   const { tasks, current, error, running, create, select, load } = useTaskStore();
+  const publishSnapshot = useExperimentStore((state) => state.publish);
 
   const trainable = models.filter((model) => model.level === "trainable" && model.implemented);
   const available = trainable.filter(
@@ -79,6 +82,34 @@ export default function TrainingPanel({
     autoSelected.current = candidate.id;
     void select(candidate.id);
   }, [datasetId, modelId, current, select, relatedTasks]);
+
+  useEffect(() => {
+    if (!current) return;
+    const startedAt = Date.parse(current.started_at ?? current.created_at) || 0;
+    const status = current.state === "succeeded" || current.state === "failed" || current.state === "cancelled"
+      ? current.state
+      : "running";
+    publishSnapshot(`training:${current.model_id}`, {
+      caseName: `现场训练 · ${current.model_id}`,
+      runId: `backend-training:${current.id}`,
+      algorithm: `后端现场训练 ${current.model_id}`,
+      algorithmVersion: "training-task-v1",
+      executionSource: "backend",
+      inputSource: "dataset",
+      parameters: compactParameters(current.hyperparams),
+      metrics: {
+        currentEpoch: current.current_epoch,
+        totalEpochs: current.total_epochs,
+        progress: current.progress,
+      },
+      steps: [{ title: STATE_TEXT[current.state], description: current.error ?? `数据集 ${current.dataset_id}，训练任务 ${current.id}。` }],
+      status,
+      groundTruth: { available: false, label: "该状态快照不包含独立真值误差或评估结论" },
+      startedAt,
+      finishedAt: status === "running" ? undefined : Date.parse(current.finished_at ?? "") || startedAt,
+      message: current.error ?? undefined,
+    });
+  }, [current, publishSnapshot]);
 
   if (trainable.length === 0) {
     return (

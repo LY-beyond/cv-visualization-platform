@@ -208,9 +208,18 @@ export function createCnnScene(
   container.appendChild(renderer.domElement);
   renderer.domElement.style.display = "block";
   renderer.domElement.style.touchAction = "none";
+  renderer.domElement.tabIndex = 0;
+  renderer.domElement.setAttribute("role", "img");
+  renderer.domElement.setAttribute(
+    "aria-label",
+    "卷积神经网络三维层级图。方向键旋转，Page Up 和 Page Down 缩放，Home 重置；各层名称、公式与数值也可通过下方控件查看。",
+  );
+  renderer.domElement.setAttribute("aria-keyshortcuts", "ArrowLeft ArrowRight ArrowUp ArrowDown PageUp PageDown Home");
 
   const controls = new OrbitControls(camera, renderer.domElement);
-  controls.enableDamping = true;
+  const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+  let reducedMotion = motionQuery.matches;
+  controls.enableDamping = !reducedMotion;
   controls.dampingFactor = 0.08;
   controls.rotateSpeed = 0.7;
   controls.zoomSpeed = 0.8;
@@ -389,6 +398,17 @@ export function createCnnScene(
     raf: 0,
   };
 
+  const onMotionChange = () => {
+    reducedMotion = motionQuery.matches;
+    controls.enableDamping = !reducedMotion;
+    if (reducedMotion) {
+      state.cameraFrames = 0;
+      state.autoCamera = false;
+      state.pulseT = 0;
+    }
+  };
+  motionQuery.addEventListener("change", onMotionChange);
+
   const cameraTarget = new THREE.Vector3();
   const lookTarget = new THREE.Vector3();
 
@@ -400,8 +420,13 @@ export function createCnnScene(
   function resetView(): void {
     cameraTarget.set(2.4, 3.5, viewDistance(0.9));
     lookTarget.set(0, 0.05, 0);
-    state.cameraFrames = 70;
-    state.autoCamera = true;
+    state.cameraFrames = reducedMotion ? 0 : 70;
+    state.autoCamera = !reducedMotion;
+    if (reducedMotion) {
+      camera.position.copy(cameraTarget);
+      controls.target.copy(lookTarget);
+      controls.update();
+    }
   }
 
   function focusLayer(key: string): void {
@@ -409,8 +434,13 @@ export function createCnnScene(
     if (!layer) return;
     cameraTarget.set(layer.x + 2.4, 2.0, viewDistance(0.66));
     lookTarget.set(layer.x, 0, 0);
-    state.cameraFrames = 60;
-    state.autoCamera = true;
+    state.cameraFrames = reducedMotion ? 0 : 60;
+    state.autoCamera = !reducedMotion;
+    if (reducedMotion) {
+      camera.position.copy(cameraTarget);
+      controls.target.copy(lookTarget);
+      controls.update();
+    }
   }
 
   function applyHighlight(): void {
@@ -592,8 +622,33 @@ export function createCnnScene(
     options.onLayerClick?.(hits.length > 0 ? (hits[0].object.userData.key as string) : null);
   }
 
+  function onKeyDown(event: KeyboardEvent): void {
+    if (event.key === "Home") {
+      event.preventDefault();
+      resetView();
+      return;
+    }
+    const offset = camera.position.clone().sub(controls.target);
+    const spherical = new THREE.Spherical().setFromVector3(offset);
+    if (event.key === "ArrowLeft") spherical.theta -= 0.12;
+    else if (event.key === "ArrowRight") spherical.theta += 0.12;
+    else if (event.key === "ArrowUp") spherical.phi -= 0.1;
+    else if (event.key === "ArrowDown") spherical.phi += 0.1;
+    else if (["PageUp", "+", "="].includes(event.key)) spherical.radius *= 0.9;
+    else if (["PageDown", "-", "_"].includes(event.key)) spherical.radius *= 1.1;
+    else return;
+    event.preventDefault();
+    state.autoCamera = false;
+    state.cameraFrames = 0;
+    spherical.phi = Math.max(0.12, Math.min(Math.PI - 0.12, spherical.phi));
+    spherical.radius = Math.max(controls.minDistance, Math.min(controls.maxDistance, spherical.radius));
+    camera.position.copy(controls.target).add(offset.setFromSpherical(spherical));
+    controls.update();
+  }
+
   renderer.domElement.addEventListener("pointerdown", onPointerDown);
   renderer.domElement.addEventListener("pointerup", onPointerUp);
+  renderer.domElement.addEventListener("keydown", onKeyDown);
 
   function resize(): void {
     const width = Math.max(1, container.clientWidth);
@@ -612,7 +667,7 @@ export function createCnnScene(
     const delta = Math.min(50, now - lastTime);
     lastTime = now;
 
-    if (state.autoCamera || state.cameraFrames > 0) {
+    if (!reducedMotion && (state.autoCamera || state.cameraFrames > 0)) {
       camera.position.lerp(cameraTarget, 0.075);
       controls.target.lerp(lookTarget, 0.075);
       state.cameraFrames = Math.max(0, state.cameraFrames - 1);
@@ -621,13 +676,15 @@ export function createCnnScene(
       }
     }
     controls.update();
-    root.position.y += (state.targetY - root.position.y) * 0.09;
+    root.position.y = reducedMotion
+      ? state.targetY
+      : root.position.y + (state.targetY - root.position.y) * 0.09;
 
-    state.pulseT = (state.pulseT + delta * 0.00035) % 1;
+    if (!reducedMotion) state.pulseT = (state.pulseT + delta * 0.00035) % 1;
     const active = state.mode !== "overview";
     const color = state.mode === "backward" ? BACKWARD_COLOR : state.mode === "forward" ? FORWARD_COLOR : UPDATE_COLOR;
     pulses.forEach((pulse, index) => {
-      pulse.visible = state.connectionsVisible && (active || index < 6);
+      pulse.visible = !reducedMotion && state.connectionsVisible && (active || index < 6);
       const material = pulse.material as THREE.MeshBasicMaterial;
       material.color.setHex(color);
       material.opacity = active ? 0.95 : 0.55;
@@ -669,6 +726,8 @@ export function createCnnScene(
       observer.disconnect();
       renderer.domElement.removeEventListener("pointerdown", onPointerDown);
       renderer.domElement.removeEventListener("pointerup", onPointerUp);
+      renderer.domElement.removeEventListener("keydown", onKeyDown);
+      motionQuery.removeEventListener("change", onMotionChange);
       controls.dispose();
       scene.traverse((object) => {
         const mesh = object as THREE.Mesh;

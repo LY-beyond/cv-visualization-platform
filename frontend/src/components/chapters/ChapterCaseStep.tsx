@@ -1,16 +1,28 @@
-import { NavLink, useParams } from "react-router-dom";
+import { NavLink, useParams, useSearchParams } from "react-router-dom";
 
 import CaseWorkbench from "../../cases/CaseWorkbench";
+import { findLevel, learningLevels } from "../../chapters/learningPath";
+import { getLevelTasks } from "../../chapters/learningTasks";
+import LevelTaskPanel from "../learning/LevelTaskPanel";
 import { useModuleContext } from "./ModuleShell";
 
 export default function ChapterCaseStep() {
   const { caseId } = useParams();
+  const [searchParams] = useSearchParams();
   const { chapter, cases, casesLoading } = useModuleContext();
 
   const index = cases.findIndex((item) => item.id === caseId);
   const activeCase = index >= 0 ? cases[index] : null;
   const prevCase = index > 0 ? cases[index - 1] : null;
   const nextCase = index >= 0 && index < cases.length - 1 ? cases[index + 1] : null;
+  const requestedLevel = findLevel(searchParams.get("level") ?? "");
+  const queryLevel = requestedLevel?.cases.some((item) => item.caseId === caseId)
+    ? requestedLevel
+    : undefined;
+  const inferredLevel = learningLevels.find(
+    (level) => getLevelTasks(level.id) && level.cases.some((item) => item.caseId === caseId),
+  );
+  const activeLevel = queryLevel ?? inferredLevel;
 
   if (casesLoading) {
     return (
@@ -32,7 +44,7 @@ export default function ChapterCaseStep() {
   return (
     <section className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="font-mono text-xs text-slate-400">
+        <p className="font-mono text-xs text-slate-500 dark:text-slate-400">
           CASE {String(index + 1).padStart(2, "0")} / {String(cases.length).padStart(2, "0")} · 独立案例页
         </p>
         <NavLink
@@ -42,6 +54,8 @@ export default function ChapterCaseStep() {
           ← 返回案例列表
         </NavLink>
       </div>
+
+      {activeLevel && <LevelTaskPanel levelId={activeLevel.id} currentCaseId={activeCase.id} />}
 
       <CaseWorkbench key={activeCase.id} meta={activeCase} />
 

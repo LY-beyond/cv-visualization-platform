@@ -7,6 +7,7 @@
   --quest-border: #cfe0ff;
   --quest-shadow: 0 18px 46px rgba(24, 74, 157, 0.12);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   width: 100%;
   margin: 0 auto;
@@ -23,6 +24,7 @@ main:has(.cv-quest-page) {
 .cv-quest-overview,
 .cv-world-card,
 .cv-level-panel {
+  min-width: 0;
   border: 1px solid var(--quest-border);
   border-radius: 22px;
   background:
@@ -170,7 +172,7 @@ main:has(.cv-quest-page) {
   flex-shrink: 0;
   padding: 0;
   border: 0;
-  color: #94a3b8;
+  color: #64748b;
   font-size: 10.5px;
   font-weight: 700;
   background: transparent;
@@ -253,7 +255,7 @@ main:has(.cv-quest-page) {
   color: #ffffff;
   font-size: 11px;
   font-weight: 900;
-  background: var(--step-color, #2563eb);
+  background: color-mix(in srgb, var(--step-color, #2563eb) 55%, #0f172a);
   box-shadow: 0 5px 14px color-mix(in srgb, var(--step-color, #2563eb) 24%, transparent);
 }
 
@@ -266,7 +268,7 @@ main:has(.cv-quest-page) {
 .overview-step.is-current span::after { content: none; }
 
 .overview-step.is-current {
-  color: var(--step-color, #2563eb);
+  color: color-mix(in srgb, var(--step-color, #2563eb) 55%, #0f172a);
 }
 
 .overview-step.is-current::before {
@@ -357,6 +359,7 @@ main:has(.cv-quest-page) {
 
 .cv-quest-world-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   min-width: 0;
 }
@@ -778,7 +781,7 @@ main:has(.cv-quest-page) {
   width: fit-content;
   padding: 3px 9px;
   border-radius: 999px;
-  color: var(--panel-color, var(--quest-blue));
+  color: color-mix(in srgb, var(--panel-color, var(--quest-blue)) 55%, #0f172a);
   font-size: 12px;
   font-weight: 900;
   background: color-mix(in srgb, var(--panel-color, var(--quest-blue)) 10%, #ffffff);

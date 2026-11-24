@@ -225,6 +225,8 @@ __marimo__/
 # Node / Vite
 node_modules/
 frontend/dist/
+frontend/test-results/
+frontend/playwright-report/
 .vite/
 
 # 运行期产物

@@ -75,6 +75,60 @@ def load_image(data: Optional[bytes], fallback: np.ndarray) -> np.ndarray:
     return uploaded if uploaded is not None else fallback
 
 
+def decode_extended_image(data: bytes, label: str, max_width: int = 720) -> np.ndarray:
+    """解码扩展输入图像；显式检查通道，非法输入不回退到示例图。"""
+    array = np.frombuffer(data, dtype=np.uint8)
+    decoded = cv2.imdecode(array, cv2.IMREAD_UNCHANGED)
+    if decoded is None or decoded.size == 0:
+        raise ValueError(f"{label}不是有效的图像文件")
+    if decoded.ndim == 2:
+        image = cv2.cvtColor(decoded, cv2.COLOR_GRAY2BGR)
+    elif decoded.ndim == 3 and decoded.shape[2] == 3:
+        image = decoded
+    elif decoded.ndim == 3 and decoded.shape[2] == 4:
+        image = cv2.cvtColor(decoded, cv2.COLOR_BGRA2BGR)
+    else:
+        raise ValueError(f"{label}通道数不受支持，仅接受灰度、三通道或四通道图像")
+    if image.dtype != np.uint8:
+        image = cv2.normalize(image, None, 0, 255, cv2.NORM_MINMAX).astype(np.uint8)
+    if image.shape[1] > max_width:
+        scale = max_width / image.shape[1]
+        image = cv2.resize(
+            image,
+            (max_width, max(1, round(image.shape[0] * scale))),
+            interpolation=cv2.INTER_AREA,
+        )
+    return image
+
+
+def decode_seed_mask(data: bytes, expected_shape: Tuple[int, int]) -> np.ndarray:
+    """解码种子掩码，校验尺寸与 0/1/2 类别；浏览器导出的 R=G=B 三通道图按灰度接受。"""
+    array = np.frombuffer(data, dtype=np.uint8)
+    mask = cv2.imdecode(array, cv2.IMREAD_UNCHANGED)
+    if mask is None or mask.size == 0:
+        raise ValueError("种子掩码不是有效的图像文件")
+    if mask.ndim == 3 and mask.shape[2] == 4:
+        mask = mask[..., :3]
+    if mask.ndim == 3 and mask.shape[2] == 3:
+        if not (np.array_equal(mask[..., 0], mask[..., 1])
+                and np.array_equal(mask[..., 0], mask[..., 2])):
+            raise ValueError("种子掩码必须为单通道图像（三通道需 R=G=B）")
+        mask = mask[..., 0]
+    if mask.ndim != 2:
+        raise ValueError("种子掩码必须为单通道图像")
+    if mask.shape != expected_shape:
+        raise ValueError(
+            f"种子掩码尺寸 {mask.shape[1]}×{mask.shape[0]} 与图像 "
+            f"{expected_shape[1]}×{expected_shape[0]} 不一致"
+        )
+    values = set(int(value) for value in np.unique(mask))
+    if not values.issubset({0, 1, 2}):
+        raise ValueError("种子掩码只能包含 0（未知）、1（前景）、2（背景）")
+    if 1 not in values or 2 not in values:
+        raise ValueError("种子掩码至少需要 1 个前景种子和 1 个背景种子")
+    return mask.astype(np.uint8)
+
+
 # ---------------------------------------------------------------------------
 # 示例图（确定性生成）
 # ---------------------------------------------------------------------------

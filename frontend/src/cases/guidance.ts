@@ -176,6 +176,13 @@ export const caseGuidance: Record<string, CaseGuidance> = {
       "手写识别结果依赖笔画位置与粗细，画得过小或过偏会导致置信度下降。",
     ],
   },
+  conv_gradient_lab: {
+    principle: "反向传播把输出误差沿计算图逐层回传：卷积核梯度 dK 由输入与上游梯度做相关得到，输入梯度 dX 由卷积核与上游梯度做卷积得到，重叠区域会累加（scatter-add）；参数按学习率沿负梯度更新。",
+    formula: "dK += X·dZ，dX += K·dZ，K ← K − η·dK",
+    latex: "dK \\mathrel{+}= X\\cdot dZ,\\quad dX \\mathrel{+}= K\\cdot dZ,\\quad K \\leftarrow K - \\eta\\, dK",
+    hints: ["切到反向模式播放，盯住 dX 中心格：它被 4 个输出共享，梯度累加 4 次，数值明显更大。", "对比 dK 与 dX：两者都是累加结果，但 dK 用输入、dX 用卷积核。", "更新模式只改 K 和 b；dX 只用于继续向前一层传播，不是可学习参数。"],
+    pitfalls: ["dX 不是输入图像本身，而是损失对输入的梯度，不要把热力当成像素重建。", "scatter-add 的重叠累加是 dK/dX 数值偏大的原因，不是实现错误。"],
+  },
 
   // 第 4 章
   kmeans_seg: {
@@ -185,12 +192,40 @@ export const caseGuidance: Record<string, CaseGuidance> = {
     hints: ["K 取 2~4 时观察主要色块是否完整。", "增大迭代轮数，观察相邻帧是否趋于稳定。"],
     pitfalls: ["K 过大导致区域碎片化，K 过小会把不同目标合并。"],
   },
+  graph_cut: {
+    principle: "图割把像素建成图：源点 S 代表前景、汇点 T 代表背景，像素与 S/T 的边权为颜色数据项，相邻像素间的边权为平滑项 λ；最小割即为能量最小的二值分割。",
+    formula: "E = Σ D_p(l_p) + λ Σ V_{p,q}(l_p, l_q)，割 = 断开的边",
+    latex: "E = \\sum_p D_p(l_p) + \\lambda \\sum_{(p,q)} V_{p,q}(l_p, l_q)",
+    hints: ["调大 λ，分割边界更平滑、更倾向大块区域；调小则更贴合颜色细节。", "在 3D 特征空间里看：绿色点为 S 侧（前景）、灰色为 T 侧（背景）、红色为割线。"],
+    pitfalls: ["λ 过大可能把不同颜色的相邻区域强行合并，过小则易受噪声影响产生碎片。", "种子位置决定数据项基准，种子选错会整段分错。"],
+  },
+  watershed: {
+    principle: "把梯度幅值看作地形高度，从局部极小开始浸没：水从不同极小汇涨起，相遇处筑起大坝，形成汇水盆地与山脊（分水岭）。",
+    formula: "label(p) = min{ label(q) : q∈N(p), g(q)≤g(p) }，多源相遇为山脊",
+    latex: "L(p) \\leftarrow \\min\\{ L(q): q \\in N(p),\\ g(q) \\le g(p) \\}",
+    hints: ["盆地数量反映纹理细碎程度：纹理越丰富，盆地越多。", "山脊（黑色）是不同盆地的分界，即候选区域边界。"],
+    pitfalls: ["梯度噪声会产生大量伪极小，导致过度分割（盆地碎片），通常先做高斯平滑或标记控制。"],
+  },
   canny_steps: {
     principle: "Canny 依次做高斯平滑、梯度计算、非极大值抑制与双阈值边缘连接，得到单像素宽边缘。",
     formula: "|∇I| = √(Gx² + Gy²)，θ = arctan(Gy / Gx)",
     latex: "|\\nabla I| = \\sqrt{G_x^2 + G_y^2}",
     hints: ["低阈值降低会保留更多弱边缘与噪声。", "高阈值与低阈值比例失衡时边缘容易断裂。"],
     pitfalls: ["σ 过大会抹掉细节，过小则抑制不了噪声。"],
+  },
+  hough_transform: {
+    principle: "Hough 变换让每个边缘点在参数空间为所有可能方向投票，共线点在同一 (ρ, θ) 单元累积高票，抑制邻近重复峰后反投影得到直线。",
+    formula: "ρ = x cosθ + y sinθ，A(ρ, θ) += 1",
+    latex: "\\rho = x\\cos\\theta + y\\sin\\theta,\\quad A(\\rho,\\theta) \\mathrel{+}= 1",
+    hints: ["先在“边缘”视图确认边缘连续，再切到“累加器”找亮斑。", "提高峰值最小投票比例会减少直线数量，但能压掉短边噪声。", "ρ/θ 抑制半径过小会出现同一条直线的多个近似峰。"],
+    pitfalls: ["累加器横轴是 θ、纵轴是 ρ，亮斑不是图像中的位置。", "边缘断裂时同一条直线可能被拆成多个峰值。"],
+  },
+  morphology_ops: {
+    principle: "腐蚀取结构元素覆盖邻域的最小值、膨胀取最大值；开运算先腐蚀后膨胀去噪点，闭运算先膨胀后腐蚀补孔洞。",
+    formula: "(A⊖B)(z)=min A(z+b)，(A⊕B)(z)=max A(z−b)",
+    latex: "(A\\ominus B)(z)=\\min_{b\\in B} A(z+b),\\quad (A\\oplus B)(z)=\\max_{b\\in B} A(z-b)",
+    hints: ["在“开运算”下增大结构元素，孤立噪点先消失，随后细线断开。", "闭运算适合修补目标内部的小孔洞，但也会粘连相邻目标。", "椭圆/十字结构元素对斜向边缘的保留效果不同。"],
+    pitfalls: ["结构元素越大，细节丢失越明显；边界外按背景处理，贴边目标会被裁剪。", "二值阈值与反相设置会直接颠倒前景/背景，先确认二值输入符合预期。"],
   },
   threshold_compare: {
     principle: "阈值分割把灰度高于阈值的像素判为前景；固定阈值、双峰法、迭代法与自适应法适应不同光照条件。",
@@ -330,6 +365,27 @@ export const caseGuidance: Record<string, CaseGuidance> = {
     latex: "Z = \\frac{fB}{d}",
     hints: ["调整基线或焦距，观察同一视差对应的深度变化。", "注意远距离处深度误差被显著放大。"],
     pitfalls: ["视差为 0 或过小时无法求深度，远距离区域通常缺失。"],
+  },
+  block_matching: {
+    principle: "块匹配在右图同一极线上滑动窗口，用 SAD/SSD/NCC 计算块代价，取最小代价视差（WTA），再做左右一致性检查并用 Z=fB/d 换算深度。",
+    formula: "C(x,y,d) = Σ|I_L(x+u,y+v) − I_R(x+u−d,y+v)|，Z = fB / d",
+    latex: "C(x,y,d)=\\sum_{(u,v)\\in W}\\lvert I_L(x+u,y+v)-I_R(x+u-d,y+v)\\rvert,\\quad Z=\\frac{fB}{d}",
+    hints: ["探针代价曲线的谷底应对应视差图在该位置的颜色；移动探针可对比纹理强弱区域。", "窗口越大越平滑但边缘更糊；NCC 对亮度变化更稳健。"],
+    pitfalls: ["真实双目必须已校正，否则同名点存在垂直位移，一维搜索失效。", "真实输入没有真值，视差 MAE 与深度误差不可计算；深度只由你填写的焦距/基线决定。"],
+  },
+  epipolar_geometry: {
+    principle: "对极几何描述两视图间的投影约束：左图一点 x 对应右图的一条极线 l' = Fx，匹配点必落在该极线上；基础矩阵 F 编码两相机的相对位姿与内参。",
+    formula: "x'ᵀ F x = 0，l' = F x",
+    latex: "x'^\\top F x = 0,\\quad l' = F x",
+    hints: ["点击左图任意点，观察右图同时出现的极线：真实匹配点应在该线上。", "改变基线长度，极线斜率与交点（极点）位置会变化；基线为 0 时极线退化。"],
+    pitfalls: ["基础矩阵仅由图像对应点估计，不直接给出尺度；纯旋转会导致 F 退化。"],
+  },
+  triangulation: {
+    principle: "已知两相机投影矩阵 P、P' 和一对匹配点 x↔x'，用三角化（线性 DLT 或几何最小化）求 3D 点 X，使它在两视图的重投影最接近观测。",
+    formula: "X = argmin ||x − PX||² + ||x' − P'X||²",
+    latex: "\\hat{X} = \\arg\\min_X \\lVert x - PX \\rVert^2 + \\lVert x' - P'X \\rVert^2",
+    hints: ["拖动滑块改变基线或焦距，观察 3D 点深度与重投影误差的变化。", "基线越长，三角化交会角越大、深度估计越稳定；但重叠区域减小。", "真实图像模式会调用后端 ORB/SIFT 流水线，点云版本可切换并导出 CSV/PLY。"],
+    pitfalls: ["交会角过小（基线太短或点太远）时三角化病态，深度误差被显著放大。", "真实图像模式下焦距是显式假设，点云只有相对尺度，不提供真值误差或 EPE。"],
   },
   optical_flow_lk: {
     principle: "Lucas-Kanade 假设局部窗口内光流恒定，用最小二乘求解每个点的速度 (u,v)；通过金字塔先在粗层估计大位移，再逐层细化，突破单窗口位移上限。",

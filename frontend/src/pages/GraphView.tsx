@@ -1,11 +1,11 @@
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import type { EChartsOption } from "echarts";
 
 import { activeChapters } from "../chapters/config";
 import { findLevel, learningLevels, learningWorlds, type LearningLevel } from "../chapters/learningPath";
 import { labs } from "../data/labs";
-import { useProgressStore } from "../stores/progressStore";
+import { deriveLevelProgress, progressPercent, useProgressStore } from "../stores/progressStore";
 import ThemedChart from "../viz/ThemedChart";
 
 const WORLD_COLOR: Record<string, string> = {
@@ -39,12 +39,14 @@ interface GraphNode {
 /** 知识图谱：章节 / 关卡 / 案例 / 实验四类节点，支持缩放拖拽与点击直达。 */
 export default function GraphView() {
   const navigate = useNavigate();
-  const { visitedCases, completedLevels } = useProgressStore();
+  const progress = useProgressStore();
+  const { visitedCases } = progress;
   const [chapterFilter, setChapterFilter] = useState("all");
   const [showCases, setShowCases] = useState(true);
   const [selectedLevelId, setSelectedLevelId] = useState<string | null>(null);
 
   const selectedLevel = selectedLevelId ? findLevel(selectedLevelId) ?? null : null;
+  const selectedProgress = selectedLevel ? deriveLevelProgress(selectedLevel, progress) : null;
 
   const nodes = useMemo<GraphNode[]>(() => {
     const items: GraphNode[] = [];
@@ -85,14 +87,15 @@ export default function GraphView() {
       });
 
     levels.forEach((level) => {
+      const derived = deriveLevelProgress(level, progress);
       items.push({
         id: `level:${level.id}`,
         name: level.title,
         kind: "level",
         category: 1,
-        symbolSize: 30,
+        symbolSize: derived.complete ? 34 : 30,
         levelId: level.id,
-        itemStyle: { color: WORLD_COLOR[level.worldId] ?? "#64748b" },
+        itemStyle: { color: derived.complete ? "#16a34a" : WORLD_COLOR[level.worldId] ?? "#64748b" },
       });
     });
 
@@ -122,7 +125,7 @@ export default function GraphView() {
     }
 
     return items.filter((node) => node.kind !== "level" || levelIds.has(node.levelId ?? ""));
-  }, [chapterFilter, showCases, visitedCases]);
+  }, [chapterFilter, showCases, progress, visitedCases]);
 
   const edges = useMemo(() => {
     const items: { source: string; target: string; lineStyle?: { color: string; width: number } }[] = [];
@@ -240,27 +243,36 @@ export default function GraphView() {
     [nodes, edges, showCases],
   );
 
+  const activateNode = useCallback((data: GraphNode) => {
+    if (data.kind === "case" && data.chapterId) {
+      navigate(`/chapters/${data.chapterId}/case/${data.id.replace(/^case:/, "")}`);
+    } else if (data.kind === "lab" && data.labId) {
+      navigate(`/labs/${data.labId}`);
+    } else if (data.kind === "level" && data.levelId) {
+      setSelectedLevelId(data.levelId);
+    } else if (data.kind === "chapter" && data.chapterId) {
+      setChapterFilter(data.chapterId);
+    }
+  }, [navigate]);
+
   const onEvents = useMemo(
     () => ({
       click: (params: unknown) => {
         const data = (params as { data?: GraphNode }).data;
-        if (!data) return;
-        if (data.kind === "case" && data.chapterId) {
-          navigate(`/chapters/${data.chapterId}#case-${data.id.replace(/^case:/, "")}`);
-        } else if (data.kind === "lab" && data.labId) {
-          navigate(`/labs/${data.labId}`);
-        } else if (data.kind === "level" && data.levelId) {
-          setSelectedLevelId(data.levelId);
-        }
+        if (data) activateNode(data);
       },
     }),
-    [navigate],
+    [activateNode],
   );
 
-  const completedCount = learningLevels.filter(
-    (level) => completedLevels.includes(level.id) && level.cases.length > 0,
-  ).length;
-  const totalLevels = learningLevels.filter((level) => level.cases.length > 0).length;
+  const pathCaseIds = new Set(learningLevels.flatMap((level) => level.cases.map((item) => item.caseId)));
+  const browsedCases = Array.from(pathCaseIds).filter((caseId) => visitedCases.includes(caseId)).length;
+  const derivedLevels = learningLevels.map((level) => deriveLevelProgress(level, progress));
+  const terminalTasks = derivedLevels.reduce((sum, item) => sum + item.terminalTasks, 0);
+  const totalTasks = derivedLevels.reduce((sum, item) => sum + item.totalTasks, 0);
+  const completedTaskLevels = derivedLevels.filter((item) => item.taskComplete).length;
+  const taskLevelCount = derivedLevels.filter((item) => item.totalTasks > 0).length;
+  const explorationLevels = derivedLevels.filter((item) => item.totalTasks === 0 && item.explorationComplete).length;
 
   return (
     <div className="space-y-6">
@@ -308,13 +320,51 @@ export default function GraphView() {
         >
           回到全量视图
         </button>
-        <span className="badge bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400">
-          已完成关卡 {completedCount} / {totalLevels}
+        <span className="badge bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400" data-testid="graph-learning-progress">
+          案例浏览 {browsedCases}/{pathCaseIds.size} · {progressPercent(browsedCases, pathCaseIds.size)}%
+        </span>
+        <span className="badge bg-violet-50 text-violet-600 dark:bg-violet-900/30 dark:text-violet-300">
+          任务完成 {terminalTasks}/{totalTasks} 项 · {completedTaskLevels}/{taskLevelCount} 关
+        </span>
+        <span className="badge bg-emerald-50 text-emerald-600 dark:bg-emerald-900/30 dark:text-emerald-300">
+          探索完成 {explorationLevels} 关
         </span>
       </div>
 
       <div className="section-card p-2">
-        <ThemedChart option={option} height={560} onEvents={onEvents} />
+        <ThemedChart
+          option={option}
+          height={560}
+          onEvents={onEvents}
+          description="章节、关卡、案例与实验的关系图。可直接操作图形，或在下方展开文本节点列表，用 Tab 与回车完成相同导航。"
+        />
+        <details className="mx-2 mb-2 rounded-lg border border-slate-200 text-xs dark:border-slate-700">
+          <summary className="cursor-pointer px-3 py-2 font-medium text-slate-600 dark:text-slate-300">
+            使用文本列表浏览图谱（{nodes.length} 个节点）
+          </summary>
+          <p className="px-3 pb-2 leading-relaxed text-slate-500 dark:text-slate-400">
+            章节节点用于筛选；关卡节点展开关联案例；案例与实验节点直接进入对应页面。
+          </p>
+          <ul className="grid max-h-80 gap-2 overflow-y-auto p-3 pt-0 sm:grid-cols-2 lg:grid-cols-3">
+            {nodes.map((node) => (
+              <li key={node.id}>
+                <button
+                  type="button"
+                  onClick={() => activateNode(node)}
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-left text-slate-600 hover:border-brand-300 dark:border-slate-700 dark:text-slate-300"
+                >
+                  <span className="mr-2 text-slate-400">
+                    {{ chapter: "章节", level: "关卡", case: "案例", lab: "实验" }[node.kind]}
+                  </span>
+                  {node.name}
+                  {node.kind === "case" && visitedCases.includes(node.id.replace(/^case:/, "")) && (
+                    <span className="ml-2 text-emerald-600 dark:text-emerald-400">已浏览</span>
+                  )}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </details>
       </div>
 
       <div className="grid gap-4 md:grid-cols-3">
@@ -341,6 +391,12 @@ export default function GraphView() {
               <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
                 {selectedLevel.summary}
               </p>
+              {selectedProgress && (
+                <p className="mt-2 text-xs font-medium text-slate-600 dark:text-slate-300">
+                  案例浏览 {selectedProgress.browsed}/{selectedProgress.totalCases} · 成功运行 {selectedProgress.successfulRuns} 次 · 任务 {selectedProgress.terminalTasks}/{selectedProgress.totalTasks}
+                  {selectedProgress.complete ? ` · ${selectedProgress.taskComplete ? "任务通过" : "探索完成"}` : ""}
+                </p>
+              )}
             </div>
             <button
               type="button"
@@ -366,7 +422,7 @@ function LevelCases({ level }: { level: LearningLevel & { worldTitle: string } }
         <button
           key={item.caseId}
           type="button"
-          onClick={() => navigate(`/chapters/${item.chapterId}#case-${item.caseId}`)}
+          onClick={() => navigate(`/chapters/${item.chapterId}/case/${item.caseId}`)}
           className={[
             "rounded-full border px-2.5 py-1 text-xs transition-colors",
             visitedCases.includes(item.caseId)

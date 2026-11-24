@@ -14,16 +14,19 @@
 from __future__ import annotations
 
 import math
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import cv2
 import numpy as np
 
-from app.cases.base import BaseCase
+from app.cases.base import BaseCase, DecodedCaseInputs
+from app.cases.ch2_stitch import _match_pair
 from app.cases.imaging import (
+    decode_extended_image,
     image_item,
     param_float,
     param_int,
+    param_str,
     stitch_pair,
     to_data_url,
 )
@@ -250,6 +253,160 @@ def _epipolar_distances(fundamental: np.ndarray, p1: np.ndarray,
     return d1, d2
 
 
+def _triangulate_multi(cameras: List[Tuple[np.ndarray, np.ndarray, np.ndarray]],
+                       pixels: List[np.ndarray]) -> Tuple[np.ndarray, np.ndarray]:
+    """多视图 DLT：每个视图贡献两条方程，联立 SVD 求齐次最小二乘解。"""
+    if len(cameras) < 2:
+        raise ValueError("多视图三角化至少需要两个视图")
+    projections = [k @ np.hstack([rot, trans.reshape(3, 1)])
+                   for k, rot, trans in cameras]
+    count = len(pixels[0])
+    points = np.full((count, 3), np.nan, dtype=np.float64)
+    valid = np.zeros(count, dtype=bool)
+    for index in range(count):
+        rows: List[np.ndarray] = []
+        for projection, uv in zip(projections, pixels):
+            x, y = float(uv[index, 0]), float(uv[index, 1])
+            rows.append(x * projection[2] - projection[0])
+            rows.append(y * projection[2] - projection[1])
+        matrix = np.asarray(rows, dtype=np.float64)
+        _, _, vh = np.linalg.svd(matrix)
+        solution = vh[-1]
+        if abs(float(solution[3])) < 1e-12:
+            continue
+        points[index] = solution[:3] / solution[3]
+        valid[index] = True
+    return points, valid
+
+
+def _real_pair_reconstruction(params: Dict[str, Any],
+                              inputs: DecodedCaseInputs) -> Dict[str, Any]:
+    """真实图像对：ORB/SIFT 匹配 → F/E → recoverPose → 手性 → 三角化。
+
+    内参无法从单张图恢复，这里使用用户给定的焦距（默认按图像宽度估计），
+    并在指标中明确标注“内参假设、未标定、无真值”。
+    """
+    if not inputs.left or not inputs.right:
+        raise ValueError("真实图像对必须同时提供 left 与 right")
+    left = decode_extended_image(inputs.left, "左图")
+    right = decode_extended_image(inputs.right, "右图")
+    left = cv2.resize(left, (_WIDTH, _HEIGHT), interpolation=cv2.INTER_AREA)
+    right = cv2.resize(right, (_WIDTH, _HEIGHT), interpolation=cv2.INTER_AREA)
+
+    method = param_str(params, "method", "orb").lower()
+    ratio = param_float(params, "ratio", 0.75, 0.5, 0.95)
+    focal_default = 1.1 * _WIDTH
+    focal = param_float(params, "focal", float(focal_default), 150.0, 3000.0)
+    kp_left, kp_right, good = _match_pair(left, right, method, ratio)
+    if len(good) < 8:
+        raise ValueError("匹配点少于 8 对，无法估计本质矩阵；请更换纹理更丰富的图像")
+
+    p1 = np.float32([kp_left[match.queryIdx].pt for match in good]).astype(np.float64)
+    p2 = np.float32([kp_right[match.trainIdx].pt for match in good]).astype(np.float64)
+    k = np.array([[focal, 0.0, _WIDTH / 2.0],
+                  [0.0, focal, _HEIGHT / 2.0],
+                  [0.0, 0.0, 1.0]], dtype=np.float64)
+
+    threshold = param_float(params, "threshold", 1.5, 0.5, 5.0)
+    essential, mask = cv2.findEssentialMat(
+        p1, p2, k, method=cv2.RANSAC, prob=0.999,
+        threshold=threshold, maxIters=3000)
+    if essential is None or essential.size == 0:
+        raise ValueError("本质矩阵估计失败，可提高 RANSAC 阈值或更换图像")
+    essential = np.asarray(essential, dtype=np.float64)
+    if essential.shape == (9, 3):
+        essential = essential[:3]
+    if essential.shape != (3, 3):
+        raise ValueError("本质矩阵形状异常，无法继续")
+    essential = essential / max(float(np.linalg.norm(essential)), 1e-12)
+    mask = np.ones((len(p1), 1), dtype=np.uint8) if mask is None else np.asarray(mask)
+    inlier_mask = mask.reshape(-1) > 0
+
+    _, rot, trans, pose_mask = cv2.recoverPose(essential, p1, p2, k)
+    trans = trans.reshape(3)
+    pose_inliers = np.asarray(pose_mask).reshape(-1) > 0
+
+    projection1 = k @ np.hstack([np.eye(3), np.zeros((3, 1))])
+    projection2 = k @ np.hstack([rot, trans.reshape(3, 1)])
+    homogeneous = cv2.triangulatePoints(
+        projection1, projection2, p1.T.astype(np.float64), p2.T.astype(np.float64))
+    weights = homogeneous[3]
+    points = np.full((homogeneous.shape[1], 3), np.nan, dtype=np.float64)
+    finite_weight = np.abs(weights) > 1e-12
+    points[finite_weight] = (homogeneous[:3, finite_weight] / weights[finite_weight]).T
+    depth1 = points[:, 2]
+    depth2 = (points @ rot.T + trans.reshape(3))[:, 2]
+    valid = (np.isfinite(points).all(axis=1) & finite_weight
+             & (depth1 > 0) & (depth2 > 0))
+
+    # 重投影与极线残差
+    reprojection = np.full(len(points), np.nan, dtype=np.float64)
+    if np.any(valid):
+        uv1, _ = _project(k, np.eye(3), np.zeros(3), points[valid])
+        uv2, _ = _project(k, rot, trans, points[valid])
+        reprojection[valid] = 0.5 * (
+            np.linalg.norm(uv1 - p1[valid], axis=1) +
+            np.linalg.norm(uv2 - p2[valid], axis=1))
+    fundamental = np.linalg.inv(k).T @ essential @ np.linalg.inv(k)
+    dist1, dist2 = _epipolar_distances(fundamental, p1, p2)
+    epipolar = 0.5 * (dist1 + dist2)
+
+    return {
+        "left": left, "right": right,
+        "kp_left": kp_left, "kp_right": kp_right, "matches": good,
+        "p1": p1, "p2": p2, "k": k, "focal": focal,
+        "essential": essential, "fundamental": fundamental,
+        "inlier_mask": inlier_mask, "pose_inliers": pose_inliers,
+        "rot": rot, "trans": trans, "points": points, "valid": valid,
+        "reprojection": reprojection, "epipolar": epipolar,
+        "method": "SIFT" if method == "sift" else "ORB",
+    }
+
+
+def _draw_cloud_estimated(points: np.ndarray, rot: np.ndarray,
+                          trans: np.ndarray) -> np.ndarray:
+    """无真值时的点云视图：俯视 / 侧视两面板，只画估计点与相机中心。"""
+    canvas = np.full((360, 570, 3), 250, dtype=np.uint8)
+    center2 = -rot.T @ trans
+    panels = [
+        ("Top view (X-Z)", 0, 12, "X", center2[0]),
+        ("Side view (Y-Z)", 1, 300, "Y", center2[1]),
+    ]
+    for title, axis, offset_x, axis_name, cam2_x in panels:
+        left, top, width, height = offset_x + 18, 34, 240, 286
+        x_limit = max(float(np.max(np.abs(points[:, axis]))) * 1.2, 0.3)
+        z_limit = max(float(np.max(points[:, 2])) * 1.12, 1.0)
+
+        def to_px(value: float) -> int:
+            return int(left + (value + x_limit) / (2 * x_limit) * width)
+
+        def to_py(value: float) -> int:
+            return int(top + height - value / z_limit * height)
+
+        cv2.putText(canvas, title, (left, 22), _FONT, 0.46, (50, 50, 50), 1, cv2.LINE_AA)
+        for step in range(5):
+            gx = left + int(step * width / 4)
+            gy = top + int(step * height / 4)
+            cv2.line(canvas, (gx, top), (gx, top + height), (228, 228, 228), 1)
+            cv2.line(canvas, (left, gy), (left + width, gy), (228, 228, 228), 1)
+        cv2.rectangle(canvas, (left, top), (left + width, top + height), (200, 200, 200), 1)
+        for point in points:
+            cv2.circle(canvas, (to_px(float(point[axis])), to_py(float(point[2]))),
+                       3, (37, 99, 235), -1, cv2.LINE_AA)
+        cv2.drawMarker(canvas, (to_px(0.0), to_py(0.0)), (40, 40, 40),
+                       cv2.MARKER_TRIANGLE_UP, 10, 2, cv2.LINE_AA)
+        cv2.drawMarker(canvas, (to_px(cam2_x), to_py(0.0)), (0, 140, 230),
+                       cv2.MARKER_TRIANGLE_UP, 10, 2, cv2.LINE_AA)
+        cv2.putText(canvas, "C1  C2", (left + 4, top + 14), _FONT, 0.35,
+                    (80, 80, 80), 1, cv2.LINE_AA)
+        cv2.putText(canvas, axis_name, (left + width // 2, top + height + 16), _FONT,
+                    0.4, (80, 80, 80), 1, cv2.LINE_AA)
+        cv2.putText(canvas, "Z", (left + 4, top), _FONT, 0.4, (80, 80, 80), 1, cv2.LINE_AA)
+    cv2.putText(canvas, "blue = triangulated (uncalibrated, relative scale)",
+                (12, 348), _FONT, 0.38, (90, 90, 90), 1, cv2.LINE_AA)
+    return canvas
+
+
 def _rotation_error_deg(estimated: np.ndarray, truth: np.ndarray) -> float:
     value = (float(np.trace(estimated.T @ truth)) - 1.0) / 2.0
     return float(math.degrees(math.acos(max(-1.0, min(1.0, value)))))
@@ -409,6 +566,8 @@ def _matrix_metrics(prefix: str, matrix: np.ndarray) -> Dict[str, str]:
 class EpipolarGeometryCase(BaseCase):
     """合成匹配点 → RANSAC 基础矩阵 → 极线/极点可视化。"""
 
+    supported_inputs = ("left", "right")
+
     def execute(self, params: Dict[str, Any], image: Any = None) -> CaseOutput:
         matches = param_int(params, "matches", 30, 12, 90)
         outlier_ratio = param_float(params, "outlier_ratio", 0.15, 0.0, 0.45)
@@ -553,12 +712,75 @@ class EpipolarGeometryCase(BaseCase):
                     f"阈值 τ={threshold:.2f}px。",
         )
 
+    def execute_extended(self, params: Dict[str, Any], image: Any = None,
+                         inputs: Optional[DecodedCaseInputs] = None) -> CaseOutput:
+        if inputs is None or not inputs.provided():
+            return self.execute(params, image)
+        data = _real_pair_reconstruction(params, inputs)
+        p1, p2 = data["p1"], data["p2"]
+        threshold = param_float(params, "threshold", 1.5, 0.5, 5.0)
+        fundamental, mask = cv2.findFundamentalMat(
+            p1, p2, cv2.FM_RANSAC, threshold, 0.999, 3000)
+        if fundamental is None or fundamental.shape != (3, 3):
+            raise ValueError("真实图像对的基础矩阵估计失败")
+        inlier_mask = (np.ones(len(p1), dtype=bool) if mask is None
+                       else mask.reshape(-1).astype(bool))
+        if not np.any(inlier_mask):
+            raise ValueError("真实图像对没有 RANSAC 内点")
+        dist1, dist2 = _epipolar_distances(fundamental, p1, p2)
+        distance = 0.5 * (dist1 + dist2)
+        inlier_distance = distance[inlier_mask]
+        left, right = data["left"], data["right"]
+        match_image = _draw_matches(left, right, p1, p2, inlier_mask)
+        epipolar_image = _draw_epipolar_views(fundamental, p1, p2, inlier_mask)
+        mean_distance = float(np.mean(inlier_distance))
+        metrics: Dict[str, Any] = {
+            "输入类型": "真实图像对（未标定，无真值）",
+            "特征方法": data["method"],
+            "匹配点数": len(p1),
+            "RANSAC 内点": int(np.sum(inlier_mask)),
+            "RANSAC 外点": int(np.sum(~inlier_mask)),
+            "内点比例": f"{float(np.mean(inlier_mask)) * 100:.1f}%",
+            "平均极线距离": f"{mean_distance:.3f} px",
+            "最大极线距离": f"{float(np.max(inlier_distance)):.3f} px",
+            "RANSAC 阈值": f"{threshold:.2f} px",
+        }
+        metrics.update(_matrix_metrics("F", fundamental))
+        steps = [
+            {"title": "① ORB / SIFT 特征匹配",
+             "formula": "d(des_i, des_j) < ratio · d_second",
+             "description": f"{data['method']} 检测关键点并做 Lowe 比值筛选，得到 {len(p1)} 对初始匹配。",
+             "image": to_data_url(match_image)},
+            {"title": "② RANSAC 估计基础矩阵",
+             "formula": "x'^T F x = 0",
+             "description": f"以 τ={threshold:.2f}px 重投影阈值迭代采样，保留 {int(np.sum(inlier_mask))} 个内点。",
+             "image": to_data_url(match_image)},
+            {"title": "③ 极线约束校验",
+             "formula": "l' = F x,  d = |x'^T F x| / ‖l'‖",
+             "description": f"真实图像没有真值，仅报告几何残差；内点平均极线距离 {mean_distance:.3f}px。",
+             "image": to_data_url(epipolar_image)},
+        ]
+        return CaseOutput(
+            images=[
+                image_item("真实图像匹配连线", match_image,
+                           "绿色为 RANSAC 内点，红色为被剔除的匹配。"),
+                image_item("真实图像极线与极点", epipolar_image,
+                           "极线由 F 计算，真实输入仅用于几何一致性检查。"),
+            ],
+            steps=steps,
+            metrics=metrics,
+            message="真实图像对未标定且无真值，F 与极线距离只反映几何一致性，"
+                    "不能解释为重建精度；可继续在三角化案例中查看相对尺度的稀疏点云。",
+        )
+
 
 # ---------------------------------------------------------------------------
 # 2. 本质矩阵与相对位姿
 # ---------------------------------------------------------------------------
 class EssentialPoseCase(BaseCase):
     """findEssentialMat + SVD 四解 + 手性检验恢复相对位姿。"""
+
+    supported_inputs = ("left", "right")
 
     def execute(self, params: Dict[str, Any], image: Any = None) -> CaseOutput:
         noise = param_float(params, "noise", 0.8, 0.0, 2.8)
@@ -762,6 +984,99 @@ class EssentialPoseCase(BaseCase):
                     f"平均重投影残差 {float(np.mean(reprojection)):.3f}px。",
         )
 
+    def execute_extended(self, params: Dict[str, Any], image: Any = None,
+                         inputs: Optional[DecodedCaseInputs] = None) -> CaseOutput:
+        if inputs is None or not inputs.provided():
+            return self.execute(params, image)
+        data = _real_pair_reconstruction(params, inputs)
+        essential = data["essential"]
+        k = data["k"]
+        p1, p2 = data["p1"], data["p2"]
+        rot1, rot2, trans = cv2.decomposeEssentialMat(essential)
+        trans = trans.reshape(3)
+        candidates = [(rot1, trans), (rot1, -trans), (rot2, trans), (rot2, -trans)]
+        counts = [_cheirality_count(k, rot, translation, p1.astype(np.float64),
+                                    p2.astype(np.float64))
+                  for rot, translation in candidates]
+        correct_index = int(np.argmax(counts))
+        recovered_rot, recovered_trans = candidates[correct_index]
+        panel = _cheirality_panel(k, candidates, counts, p1.astype(np.float64),
+                                  p2.astype(np.float64))
+        inlier_mask = data["inlier_mask"]
+        match_image = _draw_matches(data["left"], data["right"], p1, p2, inlier_mask)
+        labels = ["C1 (R₁, +t)", "C2 (R₁, −t)", "C3 (R₂, +t)", "C4 (R₂, −t)"]
+        charts = [{
+            "title": "真实图像：四组候选位姿的手性内点数",
+            "option": {
+                "tooltip": {"trigger": "axis"},
+                "grid": {"left": 48, "right": 20, "top": 30, "bottom": 42},
+                "xAxis": {"type": "category", "data": labels,
+                          "axisLabel": {"interval": 0, "fontSize": 10}},
+                "yAxis": {"type": "value", "name": "双正深度点数"},
+                "series": [{
+                    "type": "bar",
+                    "data": [
+                        {"value": counts[index],
+                         "itemStyle": {"color": "#16a34a" if index == correct_index else "#dc2626"}}
+                        for index in range(4)
+                    ],
+                    "label": {"show": True, "position": "top"},
+                }],
+            },
+        }]
+        euler = _rotation_error_deg(recovered_rot, np.eye(3))
+        metrics: Dict[str, Any] = {
+            "输入类型": "真实图像对（未标定，无真值）",
+            "特征方法": data["method"],
+            "匹配点数": len(p1),
+            "本质矩阵内点": int(np.sum(inlier_mask)),
+            "手性检验内点": int(counts[correct_index]),
+            "选中解": f"候选 {correct_index + 1}",
+            "相对旋转（相对单位阵）": f"{euler:.2f}°",
+            "平移方向": f"({recovered_trans[0]:.3f}, {recovered_trans[1]:.3f}, "
+                        f"{recovered_trans[2]:.3f})",
+            "内参假设焦距": f"{int(round(data['focal']))} px",
+            "旋转误差": "—（真实输入无真值）",
+            "平移方向误差": "—（真实输入无真值）",
+            "平均重投影残差": f"{float(np.mean(data['reprojection'][data['valid']])):.3f} px"
+                             if np.any(data["valid"]) else "—",
+            "平均极线残差": f"{float(np.mean(data['epipolar'])):.3f} px",
+        }
+        metrics.update(_matrix_metrics("E", essential))
+        steps = [
+            {"title": "① ORB / SIFT 匹配",
+             "formula": "d(des_i, des_j) < ratio · d_second",
+             "description": f"{data['method']} 得到 {len(p1)} 对匹配，内参按显示焦距假设。",
+             "image": to_data_url(match_image)},
+            {"title": "② 本质矩阵估计",
+             "formula": "x'^T E x = 0,  E = Kᵀ F K",
+             "description": f"RANSAC 保留 {int(np.sum(inlier_mask))} 个内点；"
+                            "真实图像无真值，E 仅由匹配几何决定。",
+             "image": to_data_url(match_image)},
+            {"title": "③ 四组候选位姿",
+             "formula": "E = U diag(1,1,0) V^T → R₁,R₂, ±t",
+             "description": "分解得到四组 (R, t) 候选，逐一三角化统计正深度。",
+             "image": to_data_url(panel)},
+            {"title": "④ 手性检验与选解",
+             "formula": "k* = argmax_k #{ z₁>0 ∧ z₂>0 }",
+             "description": f"候选 {correct_index + 1} 以 {counts[correct_index]} 个双正深度点胜出；"
+                            "没有真值可对照，因此不报告旋转/平移误差。",
+             "image": to_data_url(panel)},
+        ]
+        return CaseOutput(
+            images=[
+                image_item("真实图像匹配连线", match_image,
+                           "绿色为本质矩阵内点，红色为外点。"),
+                image_item("真实图像四组位姿的手性检验", panel,
+                           "绿色为两视图均正深度的点。"),
+            ],
+            charts=charts,
+            steps=steps,
+            metrics=metrics,
+            message="真实图像对未标定且无真值：位姿只具有相对尺度，"
+                    "旋转/平移误差不可计算；可继续在三角化案例中查看相对尺度点云。",
+        )
+
 
 # ---------------------------------------------------------------------------
 # 3. 三角化
@@ -769,10 +1084,13 @@ class EssentialPoseCase(BaseCase):
 class TriangulationCase(BaseCase):
     """DLT 三角化恢复 3D 点，并评估重投影与深度误差。"""
 
+    supported_inputs = ("left", "right")
+
     def execute(self, params: Dict[str, Any], image: Any = None) -> CaseOutput:
         matches = param_int(params, "matches", 24, 8, 72)
         baseline = param_float(params, "baseline", 0.3, 0.12, 0.9)
         noise = param_float(params, "noise", 1.0, 0.0, 3.5)
+        views = param_int(params, "views", 2, 2, 4)
 
         k, rot, trans, world, p1, p2, _ = _sample_correspondences(
             matches, seed=313,
@@ -780,21 +1098,43 @@ class TriangulationCase(BaseCase):
             translation=(baseline, 0.02, 0.0),
             noise=noise, outlier_ratio=0.0)
 
-        points_estimated, valid = _triangulate(k, rot, trans, p1, p2)
+        cameras: List[Tuple[np.ndarray, np.ndarray, np.ndarray]] = [
+            (k, np.eye(3), np.zeros(3)),
+            (k, rot, trans),
+        ]
+        pixels: List[np.ndarray] = [p1, p2]
+        extra_rng = np.random.default_rng(808)
+        for extra in range(2, views):
+            rot_extra = _rotation(0.6, -3.0 - 2.6 * extra, 0.4)
+            trans_extra = np.array(
+                [baseline * (1.0 + 0.75 * (extra - 1)), 0.02 + 0.01 * extra, 0.0],
+                dtype=np.float64)
+            uv_extra, _ = _project(k, rot_extra, trans_extra, world)
+            if noise > 0:
+                uv_extra = uv_extra + extra_rng.normal(0.0, noise, uv_extra.shape)
+            cameras.append((k, rot_extra, trans_extra))
+            pixels.append(uv_extra)
+
+        if views == 2:
+            points_estimated, valid = _triangulate(k, rot, trans, p1, p2)
+        else:
+            points_estimated, valid = _triangulate_multi(cameras, pixels)
         finite = valid & np.isfinite(points_estimated).all(axis=1)
-        depth1 = points_estimated[:, 2]
-        depth2 = (points_estimated @ rot.T + trans.reshape(3))[:, 2]
-        good = finite & (depth1 > 0) & (depth2 > 0)
+        good = finite.copy()
+        for cam_rot, cam_trans in [(cam[1], cam[2]) for cam in cameras[1:]]:
+            depth = (points_estimated @ cam_rot.T + cam_trans.reshape(3))[:, 2]
+            good &= depth > 0
+        good &= points_estimated[:, 2] > 0
         if not np.any(good):
             raise RuntimeError("三角化没有产生有效点")
 
         estimated = points_estimated[good]
         truth = world[good]
-        reprojected1, _ = _project(k, np.eye(3), np.zeros(3), estimated)
-        reprojected2, _ = _project(k, rot, trans, estimated)
-        error1 = np.linalg.norm(reprojected1 - p1[good], axis=1)
-        error2 = np.linalg.norm(reprojected2 - p2[good], axis=1)
-        reprojection_error = 0.5 * (error1 + error2)
+        reprojection_error = np.zeros(len(estimated), dtype=np.float64)
+        for index, (cam_k, cam_rot, cam_trans) in enumerate(cameras):
+            uv_estimated, _ = _project(cam_k, cam_rot, cam_trans, estimated)
+            reprojection_error += np.linalg.norm(uv_estimated - pixels[index][good], axis=1)
+        reprojection_error /= len(cameras)
 
         depth_error = np.abs(estimated[:, 2] - truth[:, 2])
         relative_error = depth_error / np.maximum(np.abs(truth[:, 2]), 1e-9)
@@ -935,7 +1275,9 @@ class TriangulationCase(BaseCase):
              "image": to_data_url(match_image)},
             {"title": "② DLT 构造",
              "formula": "u (P³ X) − P¹ X = 0,  v (P³ X) − P² X = 0",
-             "description": "每个视图提供两条独立线性方程，双视图共四条组成 AX = 0。",
+             "description": (f"{views} 个视图各提供两条独立线性方程，联立组成 AX = 0。"
+                             if views > 2 else
+                             "每个视图提供两条独立线性方程，双视图共四条组成 AX = 0。"),
              "image": to_data_url(match_image)},
             {"title": "③ SVD 求齐次解",
              "formula": "A = U Σ V^T,  X = v_last",
@@ -947,12 +1289,14 @@ class TriangulationCase(BaseCase):
              "image": to_data_url(scene_image)},
             {"title": "⑤ 重投影误差与基线影响",
              "formula": "e = ‖π(X̂) − p‖,  σ_Z ∝ Z² / (f B)",
-             "description": f"平均重投影误差 {float(np.mean(reprojection_error)):.3f}px；"
+             "description": f"{views} 视图平均重投影误差 {float(np.mean(reprojection_error)):.3f}px；"
                             f"基线从 0.12m 增至 0.9m，深度误差随之下降。",
              "image": to_data_url(scene_image)},
         ]
 
         metrics: Dict[str, Any] = {
+            "视图数": views,
+            "重建方法": "多视图 DLT" if views > 2 else "双视图 DLT",
             "匹配点数": matches,
             "基线 B": f"{baseline:.2f} m",
             "噪声 σ": f"{noise:.2f} px",
@@ -965,6 +1309,18 @@ class TriangulationCase(BaseCase):
             "退化点数": f"{matches - int(np.sum(good))}",
         }
 
+        overlay = {
+            "type": "points3d",
+            "version": 1,
+            "points": [[round(float(value), 6) for value in point] for point in estimated],
+            "meta": {
+                "source": "synthetic",
+                "calibrated": True,
+                "views": views,
+                "truthAvailable": True,
+            },
+        }
+
         return CaseOutput(
             images=[
                 image_item("双视图对应点", match_image,
@@ -975,8 +1331,101 @@ class TriangulationCase(BaseCase):
             charts=charts,
             steps=steps,
             metrics=metrics,
+            overlay=overlay,
             message=f"三角化：{int(np.sum(good))}/{matches} 个点有效，"
                     f"平均重投影误差 {float(np.mean(reprojection_error)):.3f}px，"
                     f"RMS 深度误差 {float(np.sqrt(np.mean(depth_error ** 2))):.4f}m；"
-                    f"增大基线可降低深度误差。",
+                    f"{views} 视图 DLT 在相同噪声下通常比双视图更稳定。",
+        )
+
+    def execute_extended(self, params: Dict[str, Any], image: Any = None,
+                         inputs: Optional[DecodedCaseInputs] = None) -> CaseOutput:
+        if inputs is None or not inputs.provided():
+            return self.execute(params, image)
+        data = _real_pair_reconstruction(params, inputs)
+        valid = data["valid"]
+        points = data["points"][valid]
+        if len(points) == 0:
+            raise ValueError("真实图像对三角化未产生有效点，可固定相机并延长基线后重试")
+        reprojection = data["reprojection"][valid]
+        left, right = data["left"], data["right"]
+        inlier_mask = data["pose_inliers"]
+        match_image = _draw_matches(left, right, data["p1"], data["p2"], inlier_mask)
+        cloud_image = _draw_cloud_estimated(points, data["rot"], data["trans"])
+        errors = np.sort(reprojection)
+        error_chart = {
+            "tooltip": {"trigger": "axis"},
+            "grid": {"left": 58, "right": 22, "top": 44, "bottom": 40},
+            "xAxis": {"type": "category", "name": "点序号（按误差排序）"},
+            "yAxis": {"type": "value", "name": "重投影误差 (px)"},
+            "series": [{
+                "type": "line",
+                "smooth": False,
+                "showSymbol": False,
+                "data": [round(float(value), 4) for value in errors],
+                "lineStyle": {"color": "#0d9488", "width": 2},
+                "areaStyle": {"opacity": 0.15},
+            }],
+        }
+        metrics: Dict[str, Any] = {
+            "输入类型": "真实图像对（未标定，无真值）",
+            "重建方法": "双视图 DLT + 本质矩阵位姿",
+            "特征方法": data["method"],
+            "匹配点数": len(data["p1"]),
+            "本质矩阵内点": int(np.sum(data["inlier_mask"])),
+            "手性检验内点": int(np.sum(inlier_mask)),
+            "有效三角化点数": int(len(points)),
+            "内参假设焦距": f"{int(round(data['focal']))} px",
+            "平均重投影误差": f"{float(np.mean(reprojection)):.3f} px",
+            "中位重投影误差": f"{float(np.median(reprojection)):.3f} px",
+            "最大重投影误差": f"{float(np.max(reprojection)):.3f} px",
+            "平均极线残差": f"{float(np.mean(data['epipolar'][valid])):.3f} px",
+            "真值深度误差": "—（真实输入无真值）",
+        }
+        steps = [
+            {"title": "① ORB / SIFT 匹配",
+             "formula": "d(des_i, des_j) < ratio · d_second",
+             "description": f"{data['method']} 得到 {len(data['p1'])} 对匹配；未标定图像使用显式内参假设。",
+             "image": to_data_url(match_image)},
+            {"title": "② F / E 与相对位姿",
+             "formula": "E = Kᵀ F K,  E = [t]× R",
+             "description": f"RANSAC 得到 {int(np.sum(data['inlier_mask']))} 个本质矩阵内点，"
+                            "recoverPose 输出四组候选并保留手性一致解。",
+             "image": to_data_url(match_image)},
+            {"title": "③ 手性检验",
+             "formula": "Z₁ > 0 且 Z₂ > 0",
+             "description": f"{int(np.sum(inlier_mask))} 对匹配在两个相机中的深度均为正。",
+             "image": to_data_url(cloud_image)},
+            {"title": "④ 三角化与相对尺度点云",
+             "formula": "X = DLT(P₁, P₂, x₁, x₂)",
+             "description": f"重建 {len(points)} 个点，平均重投影误差 {float(np.mean(reprojection)):.3f}px；"
+                            "真实输入没有真值，深度尺度取决于内参假设，不能作为精度结论。",
+             "image": to_data_url(cloud_image)},
+        ]
+        overlay = {
+            "type": "points3d",
+            "version": 1,
+            "points": [[round(float(value), 6) for value in point] for point in points],
+            "meta": {
+                "source": "real",
+                "calibrated": False,
+                "views": 2,
+                "truthAvailable": False,
+                "method": data["method"],
+                "matches": int(len(data["p1"])),
+            },
+        }
+        return CaseOutput(
+            images=[
+                image_item("真实图像匹配连线", match_image,
+                           "绿色为通过手性检验的匹配，红色为被剔除的匹配。"),
+                image_item("真实图像相对尺度点云", cloud_image,
+                           "未标定重建，坐标仅具有相对尺度；不提供真值误差。"),
+            ],
+            charts=[{"title": "重投影误差分布", "option": error_chart}],
+            steps=steps,
+            metrics=metrics,
+            overlay=overlay,
+            message="真实图像对未标定：焦距为显式假设，点云只有相对尺度，"
+                    "重投影误差反映几何一致性而非重建精度；不提供任何真值误差或 EPE。",
         )

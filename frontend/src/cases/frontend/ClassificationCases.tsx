@@ -3,6 +3,8 @@ import { useEffect, useMemo, useState } from "react";
 
 import type { CaseMeta } from "../../api/types";
 import ParamPanel from "../../components/ParamPanel";
+import { useExperimentSnapshot } from "../../experiments/LabRuntime";
+import { createRunId } from "../../experiments/types";
 import ThemedChart from "../../viz/ThemedChart";
 import CaseFrame from "../CaseFrame";
 import { numberValue, useCaseValues } from "../params";
@@ -255,6 +257,26 @@ export function TrainingCurveReplay({ meta }: { meta: CaseMeta }) {
   const lastLoss = curve.loss[curve.loss.length - 1];
   const lastTrain = curve.train[curve.train.length - 1];
   const lastVal = curve.val[curve.val.length - 1];
+  const experimentSnapshot = useMemo(() => {
+    const startedAt = Date.now();
+    return {
+      caseName: meta.name,
+      runId: createRunId(meta.id),
+      algorithm: "预计算典型训练曲线回放（非现场训练）",
+      algorithmVersion: "typical-curve-v1",
+      executionSource: "precomputed" as const,
+      inputSource: "example" as const,
+      parameters: { epoch, totalEpochs: TOTAL_EPOCHS },
+      metrics: { epoch, loss: lastLoss, trainAccuracyPercent: lastTrain, validationAccuracyPercent: lastVal },
+      steps: [{ title: "预计算曲线回放", description: `回放至第 ${epoch}/${TOTAL_EPOCHS} 轮；数值来自固定典型曲线，不是本次浏览器或后端训练结果。` }],
+      status: "succeeded" as const,
+      groundTruth: { available: false, label: "预计算教学曲线，不构成真实模型评估真值" },
+      startedAt,
+      finishedAt: startedAt,
+      message: "预计算教学曲线，未启动现场训练。",
+    };
+  }, [epoch, lastLoss, lastTrain, lastVal, meta.id, meta.name]);
+  useExperimentSnapshot(experimentSnapshot);
 
   return (
     <CaseFrame meta={meta}>

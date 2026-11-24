@@ -7,15 +7,16 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import cv2
 import numpy as np
 
 from app.algorithms import numpy_ops
-from app.cases.base import BaseCase
+from app.cases.base import BaseCase, DecodedCaseInputs
 from app.cases.imaging import (
     chart_item,
+    decode_extended_image,
     image_item,
     montage,
     param_float,
@@ -166,7 +167,33 @@ def _zoom_patch(gray: np.ndarray, cx: int, cy: int, size: int, label: str) -> np
 class BlockMatchingCase(BaseCase):
     """双目块匹配：SAD/SSD/NCC 块代价 + WTA + 左右一致性 + 深度换算。"""
 
+    supported_inputs = ("left", "right")
+
     def execute(self, params: Dict[str, Any], image: Any = None) -> CaseOutput:
+        left, right, gt = _stereo_scene(
+            param_float(params, "noise", 0.3, 0.0, 1.2))
+        return self._run(left, right, gt, params, real=False)
+
+    def execute_extended(
+        self,
+        params: Dict[str, Any],
+        image: Any = None,
+        inputs: Optional[DecodedCaseInputs] = None,
+    ) -> CaseOutput:
+        if inputs is None or not inputs.provided():
+            return self.execute(params, image)
+        if not inputs.left or not inputs.right:
+            raise ValueError("双目块匹配需要同时提供 left 与 right 图像")
+        left = decode_extended_image(inputs.left, "左图")
+        right = decode_extended_image(inputs.right, "右图")
+        left = cv2.resize(cv2.cvtColor(left, cv2.COLOR_BGR2GRAY), (_WIDTH, _HEIGHT),
+                          interpolation=cv2.INTER_AREA)
+        right = cv2.resize(cv2.cvtColor(right, cv2.COLOR_BGR2GRAY), (_WIDTH, _HEIGHT),
+                           interpolation=cv2.INTER_AREA)
+        return self._run(left, right, None, params, real=True)
+
+    def _run(self, left: np.ndarray, right: np.ndarray, gt: Optional[np.ndarray],
+             params: Dict[str, Any], real: bool) -> CaseOutput:
         cost_name = str(params.get("cost", "SAD")).upper()
         if cost_name not in ("SAD", "SSD", "NCC"):
             cost_name = "SAD"
@@ -176,10 +203,11 @@ class BlockMatchingCase(BaseCase):
         noise = param_float(params, "noise", 0.3, 0.0, 1.2)
         focal = param_float(params, "focal", 600.0, 200.0, 1500.0)
         baseline = param_float(params, "baseline", 0.12, 0.02, 0.6)
+        probe_x = param_float(params, "probe_x", 0.35, 0.02, 0.98)
+        probe_y = param_float(params, "probe_y", 0.5, 0.02, 0.98)
         median_raw = params.get("median", True)
         use_median = median_raw not in (False, 0, "0", "false", "False", "off")
 
-        left, right, gt = _stereo_scene(noise)
         left_f = left.astype(np.float32)
         right_f = right.astype(np.float32)
         disparity, best_cost, cost_volume = _disparity_map(
@@ -237,15 +265,23 @@ class BlockMatchingCase(BaseCase):
         tint[~valid] = (60, 60, 210)
         consistency = cv2.addWeighted(base, 0.45, tint, 0.55, 0)
 
-        # 单像素块代价曲线（固定取窗口内部的一个像素）
-        cy, cx = height // 2, min(120, width - 1 - half)
+        # 探针代价曲线：位置由归一化坐标映射到工作图，便于对比不同区域
+        cy = int(np.clip(round(probe_y * (height - 1)), half, height - 1 - half))
+        cx = int(np.clip(round(probe_x * (width - 1)), half, width - 1 - half))
         curve = cost_volume[:, cy, cx]
         curve_data = [
             [index + 1, round(float(value), 4)]
             for index, value in enumerate(curve) if np.isfinite(value)
         ]
         best_d = int(max(1, round(float(disparity[cy, cx]))))
-        truth_d = int(gt[cy, cx])
+        truth_d = int(gt[cy, cx]) if gt is not None else None
+        mark_lines = []
+        if truth_d is not None:
+            mark_lines.append({
+                "xAxis": truth_d,
+                "label": {"formatter": f"真值 {truth_d}px"},
+                "lineStyle": {"type": "dashed", "color": "#ef4444"},
+            })
         option = {
             "tooltip": {"trigger": "axis"},
             "grid": {"left": 62, "right": 24, "top": 48, "bottom": 42},
@@ -261,11 +297,7 @@ class BlockMatchingCase(BaseCase):
                 "markLine": {
                     "symbol": "none",
                     "silent": True,
-                    "data": [{
-                        "xAxis": truth_d,
-                        "label": {"formatter": f"真值 {truth_d}px"},
-                        "lineStyle": {"type": "dashed", "color": "#ef4444"},
-                    }],
+                    "data": mark_lines,
                 },
                 "markPoint": {
                     "symbolSize": 46,
@@ -284,11 +316,14 @@ class BlockMatchingCase(BaseCase):
                     0.6, (32, 38, 48), 1, cv2.LINE_AA)
         window_pair = np.hstack([left_patch, gap, right_patch])
 
-        if valid_count > 0:
+        if gt is not None and valid_count > 0:
             mae_text = f"{float(np.abs(disparity_out[valid] - gt[valid]).mean()):.2f} px"
+        elif real:
+            mae_text = "—（真实输入无真值）"
         else:
             mae_text = "-"
         metrics = {
+            "输入类型": "真实双目图像" if real else "合成双目场景",
             "窗口大小": f"{window} × {window}",
             "代价函数": cost_name,
             "视差范围": f"1 ~ {max_disparity} px",
@@ -296,12 +331,15 @@ class BlockMatchingCase(BaseCase):
             "视差平均绝对误差": mae_text,
             "中值滤波": "开启" if use_median else "关闭",
             "基线 / 焦距": f"{baseline:.2f} m / {int(focal)} px",
+            "探针位置": f"({cx}, {cy})",
         }
 
         steps = [
             {"title": "① 左右校正", "description":
-             "把左右相机图像校正到同一极线，同名点只在水平方向存在位移，"
-             "搜索从二维降为一维。",
+             ("已按校正后的双目输入处理：同名点只在水平方向存在位移，垂直误差会直接影响匹配。"
+              if real else
+              "把左右相机图像校正到同一极线，同名点只在水平方向存在位移，"
+              "搜索从二维降为一维。"),
              "formula": "x_L − x_R = d，y_L = y_R",
              "image": to_data_url(montage([("LEFT", left), ("RIGHT", right)],
                                           cols=2, cell=(300, 220)))},
@@ -320,8 +358,10 @@ class BlockMatchingCase(BaseCase):
              }[cost_name],
              "image": to_data_url(window_pair)},
             {"title": "④ WTA 取最小代价", "description":
-             "对每个像素在代价体中取代价最小的视差作为估计值；"
-             "代价曲线图中红色虚线为合成场景真值。",
+             ("对每个像素在代价体中取代价最小的视差作为估计值。"
+              if real else
+              "对每个像素在代价体中取代价最小的视差作为估计值；"
+              "代价曲线图中红色虚线为合成场景真值。"),
              "formula": "d*(x, y) = argmin_d C(x, y, d)",
              "image": to_data_url(disparity_color)},
             {"title": "⑤ 亚像素 / 后处理", "description":
@@ -353,11 +393,14 @@ class BlockMatchingCase(BaseCase):
         return CaseOutput(
             images=images,
             charts=[chart_item(
-                f"单像素块代价曲线（第 {cy} 行 / 第 {cx} 列）", option,
+                f"探针块代价曲线（第 {cy} 行 / 第 {cx} 列）", option,
             )],
             steps=steps,
             metrics=metrics,
             message=(
+                "真实双目输入按已校正图像处理；未提供真值，仅报告有效视差占比与左右一致性，"
+                "深度结果依赖你填写的焦距与基线，不应解释为精度指标。"
+                if real else
                 f"当前 {cost_name} + {window}×{window} 窗口，视差搜索 1 ~ {max_disparity} px；"
                 "彩色块状区域对应分层的已知真值视差，可用于检验匹配精度。"
             ),

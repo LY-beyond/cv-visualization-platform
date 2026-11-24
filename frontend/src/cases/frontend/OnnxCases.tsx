@@ -3,6 +3,8 @@ import type { EChartsOption } from "echarts";
 
 import { api } from "../../api/client";
 import type { CaseMeta, CaseOutput } from "../../api/types";
+import { useLabRuntime } from "../../experiments/LabRuntime";
+import { compactParameters, createRunId, type ExperimentMetric, type InputSource } from "../../experiments/types";
 import { isModelAvailable, loadManifest, loadModelConfig, pickModel, type ModelTask, type OrtModelConfig } from "../../inference/modelConfig";
 import { runInference } from "../../inference/runner";
 import CaseFrame from "../CaseFrame";
@@ -63,6 +65,17 @@ function barOption(title: string, entries: [string, number][]): EChartsOption {
   };
 }
 
+function normalizedMetrics(metrics: Record<string, unknown>): Record<string, ExperimentMetric> {
+  return Object.fromEntries(
+    Object.entries(metrics).map(([key, value]) => [
+      key,
+      (["string", "number", "boolean"].includes(typeof value) || value === null
+        ? value
+        : JSON.stringify(value)) as ExperimentMetric,
+    ]),
+  );
+}
+
 interface OnnxPanelProps {
   meta: CaseMeta;
   task: ModelTask;
@@ -80,18 +93,85 @@ function OnnxPanel({ meta, task, fallbackCaseId, fallbackParams }: OnnxPanelProp
   const [currentSrc, setCurrentSrc] = useState<string>(SAMPLES[task][0].src);
   const uploadUrl = useRef<string | null>(null);
   const autoRun = useRef(false);
+  const requestId = useRef(0);
+  const publish = useLabRuntime();
 
   const runFallback = useCallback(async () => {
+    const ticket = requestId.current + 1;
+    requestId.current = ticket;
+    const startedAt = Date.now();
+    const runId = createRunId(meta.id);
+    const parameters = compactParameters(fallbackParams);
+    const groundTruth = {
+      available: false,
+      label: task === "detection" ? "内置检测示例没有检测真值，不计算 mAP 或准确率" : "内置分割示例没有像素真值，不计算 mIoU",
+    };
     setBusy(true);
+    setError(null);
+    publish({
+      caseName: meta.name,
+      runId,
+      algorithm: task === "detection" ? "内置候选框置信度过滤与 NMS" : "后端分割示例",
+      algorithmVersion: "backend-example-v1",
+      executionSource: "backend",
+      inputSource: "example",
+      parameters,
+      metrics: {},
+      steps: [],
+      status: "running",
+      groundTruth,
+      startedAt,
+    });
     try {
       const result = await api.cases.execute(fallbackCaseId, { params: fallbackParams });
+      if (ticket !== requestId.current) return;
       setOutput(result);
+      const metrics = normalizedMetrics(result.metrics);
+      if (task === "detection") {
+        const retained = result.metrics["最终保留"];
+        metrics.detectionCount = typeof retained === "number" && Number.isFinite(retained) ? retained : null;
+      }
+      publish({
+        caseName: meta.name,
+        runId,
+        algorithm: task === "detection" ? "内置候选框置信度过滤与 NMS" : "后端分割示例",
+        algorithmVersion: "backend-example-v1",
+        executionSource: "backend",
+        inputSource: "example",
+        parameters,
+        metrics,
+        steps: result.steps,
+        status: "succeeded",
+        groundTruth,
+        startedAt,
+        finishedAt: Date.now(),
+        message: result.message,
+        output: result,
+      });
     } catch (fallbackError) {
-      setError(fallbackError instanceof Error ? fallbackError.message : "示例案例加载失败");
+      if (ticket !== requestId.current) return;
+      const message = fallbackError instanceof Error ? fallbackError.message : "示例案例加载失败";
+      setError(message);
+      publish({
+        caseName: meta.name,
+        runId,
+        algorithm: task === "detection" ? "内置候选框置信度过滤与 NMS" : "后端分割示例",
+        algorithmVersion: "backend-example-v1",
+        executionSource: "backend",
+        inputSource: "example",
+        parameters,
+        metrics: {},
+        steps: [],
+        status: "failed",
+        groundTruth,
+        startedAt,
+        finishedAt: Date.now(),
+        message,
+      });
     } finally {
-      setBusy(false);
+      if (ticket === requestId.current) setBusy(false);
     }
-  }, [fallbackCaseId, fallbackParams]);
+  }, [fallbackCaseId, fallbackParams, meta.id, meta.name, publish, task]);
 
   useEffect(() => {
     let cancelled = false;
@@ -126,6 +206,7 @@ function OnnxPanel({ meta, task, fallbackCaseId, fallbackParams }: OnnxPanelProp
     })();
     return () => {
       cancelled = true;
+      requestId.current += 1;
     };
   }, [task, runFallback]);
 
@@ -139,16 +220,45 @@ function OnnxPanel({ meta, task, fallbackCaseId, fallbackParams }: OnnxPanelProp
   const infer = useCallback(
     async (src: string) => {
       if (!config) return;
+      const ticket = requestId.current + 1;
+      requestId.current = ticket;
+      const startedAt = Date.now();
+      const runId = createRunId(meta.id);
+      const inputSource: InputSource = src.startsWith("blob:") ? "upload" : "example";
+      const parameters = compactParameters({
+        model: config.name,
+        inputSize: config.inputSize.join("×"),
+        scoreThreshold: config.scoreThreshold,
+        iouThreshold: config.iouThreshold,
+      });
+      const groundTruth = {
+        available: false,
+        label: task === "detection" ? "浏览器 ONNX 推理没有检测真值，不计算 mAP 或准确率" : "浏览器 ONNX 推理没有像素真值，不计算 mIoU",
+      };
       setBusy(true);
       setError(null);
+      publish({
+        caseName: meta.name,
+        runId,
+        algorithm: config.name,
+        algorithmVersion: "onnx-browser-v1",
+        executionSource: "frontend",
+        inputSource,
+        parameters,
+        metrics: {},
+        steps: [],
+        status: "running",
+        groundTruth,
+        startedAt,
+      });
       try {
         const imageData = await loadImageData(src);
-        const startedAt = Date.now();
         const result = await runInference(
           task,
           { data: new Uint8ClampedArray(imageData.data), width: imageData.width, height: imageData.height },
           config,
         );
+        if (ticket !== requestId.current) return;
         const total = Date.now() - startedAt;
         const baseCanvas = canvasFrom(imageData);
 
@@ -171,7 +281,7 @@ function OnnxPanel({ meta, task, fallbackCaseId, fallbackParams }: OnnxPanelProp
           }
           const overlay = baseCanvas.toDataURL("image/png");
           const counts = Object.entries(result.counts).sort((a, b) => b[1] - a[1]);
-          setOutput({
+          const nextOutput = {
             images: [
               { title: "检测结果", src: overlay, caption: `共 ${result.boxes.length} 个目标，检测阈值 ${config.scoreThreshold}` },
             ],
@@ -205,7 +315,33 @@ function OnnxPanel({ meta, task, fallbackCaseId, fallbackParams }: OnnxPanelProp
               },
             ],
             message: `浏览器端推理完成：预处理 ${result.timings.preprocess} ms，推理 ${result.timings.inference} ms。`,
-          } as unknown as CaseOutput);
+          } as unknown as CaseOutput;
+          setOutput(nextOutput);
+          publish({
+            caseName: meta.name,
+            runId,
+            algorithm: config.name,
+            algorithmVersion: "onnx-browser-v1",
+            executionSource: "frontend",
+            inputSource,
+            parameters,
+            metrics: {
+              ...normalizedMetrics(nextOutput.metrics),
+              detectionCount: result.boxes.length,
+              classCount: counts.length,
+              totalMs: total,
+              preprocessMs: result.timings.preprocess,
+              inferenceMs: result.timings.inference,
+              postprocessMs: result.timings.postprocess,
+            },
+            steps: nextOutput.steps,
+            status: "succeeded",
+            groundTruth,
+            startedAt,
+            finishedAt: Date.now(),
+            message: nextOutput.message,
+            output: nextOutput,
+          });
         } else {
           const context = baseCanvas.getContext("2d");
           if (context && result.mask) {
@@ -227,7 +363,7 @@ function OnnxPanel({ meta, task, fallbackCaseId, fallbackParams }: OnnxPanelProp
             .sort((a, b) => b[1] - a[1])
             .slice(0, 8);
           const foreground = counts.reduce((sum, [, value]) => sum + value, 0);
-          setOutput({
+          const nextOutput = {
             images: [
               {
                 title: "分割掩码叠加",
@@ -276,15 +412,59 @@ function OnnxPanel({ meta, task, fallbackCaseId, fallbackParams }: OnnxPanelProp
               },
             ],
             message: `浏览器端推理完成：预处理 ${result.timings.preprocess} ms，推理 ${result.timings.inference} ms。`,
-          } as unknown as CaseOutput);
+          } as unknown as CaseOutput;
+          setOutput(nextOutput);
+          publish({
+            caseName: meta.name,
+            runId,
+            algorithm: config.name,
+            algorithmVersion: "onnx-browser-v1",
+            executionSource: "frontend",
+            inputSource,
+            parameters,
+            metrics: {
+              ...normalizedMetrics(nextOutput.metrics),
+              classCount: counts.length,
+              foregroundRatio: foreground / totalPixels,
+              totalMs: total,
+              preprocessMs: result.timings.preprocess,
+              inferenceMs: result.timings.inference,
+              postprocessMs: result.timings.postprocess,
+            },
+            steps: nextOutput.steps,
+            status: "succeeded",
+            groundTruth,
+            startedAt,
+            finishedAt: Date.now(),
+            message: nextOutput.message,
+            output: nextOutput,
+          });
         }
       } catch (inferenceError) {
-        setError(inferenceError instanceof Error ? inferenceError.message : "推理失败");
+        if (ticket !== requestId.current) return;
+        const message = inferenceError instanceof Error ? inferenceError.message : "推理失败";
+        setError(message);
+        publish({
+          caseName: meta.name,
+          runId,
+          algorithm: config.name,
+          algorithmVersion: "onnx-browser-v1",
+          executionSource: "frontend",
+          inputSource,
+          parameters,
+          metrics: {},
+          steps: [],
+          status: "failed",
+          groundTruth,
+          startedAt,
+          finishedAt: Date.now(),
+          message,
+        });
       } finally {
-        setBusy(false);
+        if (ticket === requestId.current) setBusy(false);
       }
     },
-    [config, task],
+    [config, meta.id, meta.name, publish, task],
   );
 
   // 模型就绪后自动跑一次示例，减少答辩现场操作
@@ -365,7 +545,7 @@ function OnnxPanel({ meta, task, fallbackCaseId, fallbackParams }: OnnxPanelProp
           </div>
         )}
 
-        {busy && <p className="py-4 text-center text-xs text-slate-400">正在浏览器内执行 ONNX 推理…</p>}
+        {busy && <p className="py-4 text-center text-xs text-slate-400">{phase === "fallback" ? "正在加载后端内置示例…" : "正在浏览器内执行 ONNX 推理…"}</p>}
 
         {error && (
           <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:bg-rose-900/30 dark:text-rose-300">

@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 
 import type { CaseMeta } from "../../api/types";
 import ParamPanel from "../../components/ParamPanel";
+import { useExperimentSnapshot } from "../../experiments/LabRuntime";
+import { compactParameters, createRunId } from "../../experiments/types";
 import CaseFrame from "../CaseFrame";
 import { numberValue, stringValue, useCaseValues } from "../params";
 
@@ -113,6 +115,31 @@ export function IouCalculator({ meta }: { meta: CaseMeta }) {
   const areaA = aw * ah;
   const areaB = bw * bh;
   const overlap = iou(boxA, boxB);
+  const experimentSnapshot = useMemo(() => {
+    const startedAt = Date.now();
+    return {
+      caseName: meta.name,
+      runId: createRunId(meta.id),
+      algorithm: "边界框交集 / 并集数值计算",
+      algorithmVersion: "iou-v1",
+      executionSource: "frontend" as const,
+      inputSource: "example" as const,
+      parameters: compactParameters(values),
+      metrics: {
+        iou: overlap,
+        intersectionArea: interArea,
+        unionArea: areaA + areaB - interArea,
+        areaA,
+        areaB,
+      },
+      steps: [{ title: "IoU 计算", description: `交集 ${interArea}，并集 ${areaA + areaB - interArea}，IoU=${overlap}。`, formula: "IoU = |A ∩ B| / |A ∪ B|" }],
+      status: "succeeded" as const,
+      groundTruth: { available: false, label: "这是几何数值计算，不包含检测真值或检测准确率" },
+      startedAt,
+      finishedAt: startedAt,
+    };
+  }, [areaA, areaB, interArea, meta.id, meta.name, overlap, values]);
+  useExperimentSnapshot(experimentSnapshot);
 
   return (
     <CaseFrame meta={meta}>
