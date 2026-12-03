@@ -267,5 +267,42 @@ class GeometryInputTest(unittest.TestCase):
             self.assertGreater(output.metrics["匹配点数"], 7)
 
 
+class BlockMatchingVariantTest(unittest.TestCase):
+    def test_sgbm_returns_disparity_histogram_and_uniqueness(self) -> None:
+        output = case_registry.get("block_matching").execute(
+            {"method": "sgbm", "window": 5, "disparity_range": 48, "uniqueness": 15},
+            None,
+        )
+        self.assertEqual(output.metrics["匹配方法"], "SGBM")
+        self.assertEqual(output.metrics["唯一性阈值"], "15%")
+        self.assertEqual(output.metrics["视差范围"], "1 ~ 48 px")
+        self.assertEqual(output.charts[0]["option"]["series"][0]["type"], "bar")
+        self.assertEqual(len(output.steps), 4)
+
+    def test_sgbm_rounds_disparity_range_to_multiple_of_16(self) -> None:
+        output = case_registry.get("block_matching").execute(
+            {"method": "sgbm", "disparity_range": 40}, None)
+        self.assertEqual(output.metrics["视差范围"], "1 ~ 48 px")
+
+    def test_vertical_shift_marks_unrectified_and_degrades(self) -> None:
+        rectified = case_registry.get("block_matching").execute(
+            {"method": "block", "v_shift": 0, "disparity_range": 48}, None)
+        shifted = case_registry.get("block_matching").execute(
+            {"method": "block", "v_shift": 4, "disparity_range": 48}, None)
+        self.assertEqual(rectified.metrics["校正状态"], "已校正")
+        self.assertEqual(shifted.metrics["校正状态"], "未校正（垂直错位 4 px）")
+        self.assertIn("垂直错位", shifted.message)
+        self.assertLess(
+            float(str(shifted.metrics["有效像素占比"]).rstrip("%")),
+            float(str(rectified.metrics["有效像素占比"]).rstrip("%")),
+        )
+
+    def test_block_mode_keeps_probe_cost_curve(self) -> None:
+        output = case_registry.get("block_matching").execute(
+            {"method": "block", "cost": "SSD", "disparity_range": 32}, None)
+        self.assertEqual(output.metrics["匹配方法"], "块匹配 SSD")
+        self.assertEqual(output.charts[0]["option"]["series"][0]["type"], "line")
+
+
 if __name__ == "__main__":
     unittest.main()

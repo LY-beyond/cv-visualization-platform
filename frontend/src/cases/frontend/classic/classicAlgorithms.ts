@@ -5,6 +5,9 @@
  * 全部使用 TypedArray 在浏览器内计算，便于逐步展示中间量。
  */
 
+import { canny } from "../edge/edgeAlgorithms";
+import { gaussianBlur } from "../shared/imageUtil";
+
 export interface HoughOptions {
   thetaBins?: number;
   rhoStep?: number;
@@ -313,4 +316,181 @@ export function applyMorphology(
   }
 
   return { result, stages, element };
+}
+
+// ---------------------------------------------------------------------------
+// 类型化经典视觉流水线
+// 参考 BeeMage 的 artifact 思路：每一步声明输入/输出类型，执行前先做链式校验，
+// 避免把二值图送进需要灰度图的算子，或把掩码当作图像继续滤波。
+// ---------------------------------------------------------------------------
+
+export type ArtifactKind = "image" | "binary" | "mask";
+
+export interface PipelineArtifact {
+  kind: ArtifactKind;
+  width: number;
+  height: number;
+  data: Float32Array | Uint8Array;
+  label: string;
+}
+
+export interface PipelineStep {
+  id: string;
+  title: string;
+  accepts: ArtifactKind[];
+  produces: ArtifactKind;
+  note: string;
+  run: (input: PipelineArtifact) => PipelineArtifact;
+}
+
+export interface PipelineStageResult {
+  step: PipelineStep;
+  artifact: PipelineArtifact;
+}
+
+export interface PipelineRunResult {
+  stages: PipelineStageResult[];
+  errors: string[];
+  output: PipelineArtifact | null;
+}
+
+/** 链式类型校验：初始类型之后，每一步都必须接受上一步的输出。 */
+export function validatePipeline(steps: PipelineStep[], initial: ArtifactKind): string[] {
+  const errors: string[] = [];
+  let current: ArtifactKind = initial;
+  steps.forEach((step, index) => {
+    if (!step.accepts.includes(current)) {
+      errors.push(
+        `第 ${index + 1} 步「${step.title}」需要 ${step.accepts.join(" / ")}，但收到 ${current}`,
+      );
+    }
+    current = step.produces;
+  });
+  return errors;
+}
+
+/** 依次执行步骤；遇到类型不匹配立即停止，保留已完成的阶段。 */
+export function runPipelineSteps(
+  steps: PipelineStep[],
+  seed: PipelineArtifact,
+): PipelineRunResult {
+  const errors: string[] = [];
+  const stages: PipelineStageResult[] = [];
+  let current = seed;
+  for (const step of steps) {
+    if (!step.accepts.includes(current.kind)) {
+      errors.push(
+        `第 ${stages.length + 1} 步「${step.title}」需要 ${step.accepts.join(" / ")}，但收到 ${current.kind}`,
+      );
+      break;
+    }
+    current = step.run(current);
+    stages.push({ step, artifact: current });
+  }
+  return { stages, errors, output: errors.length === 0 ? current : null };
+}
+
+export interface ClassicPipelineOptions {
+  sigma: number;
+  lowRatio: number;
+  highRatio: number;
+  morphOp: MorphOp;
+  element: StructElement;
+  iterations: number;
+}
+
+/** 灰度 → 高斯 → Canny → 形态学：四步经典流水线。 */
+export function createClassicPipeline(options: ClassicPipelineOptions): PipelineStep[] {
+  return [
+    {
+      id: "grayscale",
+      title: "灰度化",
+      accepts: ["image"],
+      produces: "image",
+      note: "统一为单通道 Float32 图像，后续算子只处理亮度。",
+      run: (input) => ({
+        kind: "image",
+        width: input.width,
+        height: input.height,
+        data: input.data instanceof Float32Array ? input.data : Float32Array.from(input.data),
+        label: "灰度图",
+      }),
+    },
+    {
+      id: "gaussian",
+      title: "高斯平滑",
+      accepts: ["image"],
+      produces: "image",
+      note: `σ=${options.sigma.toFixed(1)} 的可分离高斯核抑制噪声，同时保留主要结构。`,
+      run: (input) => ({
+        kind: "image",
+        width: input.width,
+        height: input.height,
+        data: gaussianBlur(Float32Array.from(input.data), input.width, input.height, options.sigma),
+        label: "平滑图",
+      }),
+    },
+    {
+      id: "canny",
+      title: "Canny 边缘",
+      accepts: ["image"],
+      produces: "binary",
+      note: "梯度、非极大值抑制与双阈值连接后得到 0/1 边缘图。",
+      run: (input) => ({
+        kind: "binary",
+        width: input.width,
+        height: input.height,
+        data: canny(Float32Array.from(input.data), input.width, input.height, options.sigma, options.lowRatio, options.highRatio).final,
+        label: "边缘图",
+      }),
+    },
+    {
+      id: "morphology",
+      title: "形态学处理",
+      accepts: ["binary"],
+      produces: "binary",
+      note: `${options.morphOp} 运算用 ${options.element.width}×${options.element.height} 结构元素清理边缘。`,
+      run: (input) => {
+        const binary = input.data instanceof Uint8Array ? input.data : Uint8Array.from(input.data);
+        return {
+          kind: "binary",
+          width: input.width,
+          height: input.height,
+          data: applyMorphology(binary, input.width, input.height, options.morphOp, options.element, options.iterations).result,
+          label: "清理后边缘",
+        };
+      },
+    },
+  ];
+}
+
+/** 运行完整经典流水线，返回各阶段 artifact 与类型校验结果。 */
+export function runClassicPipeline(
+  gray: Float32Array,
+  width: number,
+  height: number,
+  options: ClassicPipelineOptions,
+): PipelineRunResult {
+  const steps = createClassicPipeline(options);
+  return runPipelineSteps(steps, {
+    kind: "image",
+    width,
+    height,
+    data: gray,
+    label: "输入灰度",
+  });
+}
+
+/** 统计 artifact 的简单指标，供流水线面板展示。 */
+export function artifactSummary(artifact: PipelineArtifact): string {
+  const data = artifact.data;
+  const length = data.length;
+  if (artifact.kind === "binary") {
+    let foreground = 0;
+    for (let i = 0; i < length; i += 1) if (data[i]) foreground += 1;
+    return `前景 ${foreground} px`;
+  }
+  let sum = 0;
+  for (let i = 0; i < length; i += 1) sum += data[i];
+  return `均值 ${(sum / Math.max(1, length)).toFixed(1)}`;
 }

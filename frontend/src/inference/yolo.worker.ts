@@ -22,6 +22,9 @@ let session: ort.InferenceSession | null = null;
 let loadInfo: ModelLoadInfo | null = null;
 let loading: Promise<ModelLoadInfo> | null = null;
 let ortReady: Promise<void> | null = null;
+let inferring = false;
+let canvas: OffscreenCanvas | null = null;
+let tensorBuffer: Float32Array | null = null;
 
 function configureOrt(wasmDir: string): Promise<void> {
   if (ortReady) return ortReady;
@@ -42,7 +45,8 @@ function preprocess(bitmap: ImageBitmap) {
   const padX = Math.floor((size - width) / 2);
   const padY = Math.floor((size - height) / 2);
 
-  const canvas = new OffscreenCanvas(size, size);
+  // 复用画布与输入缓冲：连续推理时避免每帧重新分配 1.2 MB 的 Float32Array
+  canvas ??= new OffscreenCanvas(size, size);
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
   if (!ctx) throw new Error("无法创建预处理画布");
   ctx.fillStyle = "#727272";
@@ -50,8 +54,9 @@ function preprocess(bitmap: ImageBitmap) {
   ctx.drawImage(bitmap, padX, padY, width, height);
 
   const rgba = ctx.getImageData(0, 0, size, size).data;
-  const tensor = new Float32Array(3 * size * size);
   const pixels = size * size;
+  if (!tensorBuffer || tensorBuffer.length !== 3 * pixels) tensorBuffer = new Float32Array(3 * pixels);
+  const tensor = tensorBuffer;
   for (let index = 0; index < pixels; index += 1) {
     const offset = index * 4;
     tensor[index] = rgba[offset] / 255;
@@ -61,13 +66,34 @@ function preprocess(bitmap: ImageBitmap) {
   return { tensor, scale, padX, padY, size };
 }
 
+/**
+ * 输出布局判别：优先匹配 [1, 84, 8400]，也兼容 [1, 8400, 84] 与自定义类别数。
+ * 判定依据是「通道数落在 4+类别数 附近」且「anchor 数远大于通道数」，不再只认单一等式。
+ */
 function readLayout(dims: readonly number[]) {
+  const expected = 4 + YOLO.numClasses;
   const [, a, b] = dims;
-  const channelFirst = a === 4 + YOLO.numClasses;
+  const candidates = [
+    { channelFirst: true, channels: a, anchors: b },
+    { channelFirst: false, channels: b, anchors: a },
+  ];
+  const ranked = candidates
+    .map((item) => {
+      const channelScore = item.channels === expected
+        ? 2
+        : item.channels > 4 && item.channels <= expected
+          ? 1
+          : 0;
+      const anchorScore = item.anchors > item.channels ? 1 : 0;
+      return { ...item, score: channelScore + anchorScore };
+    })
+    .sort((left, right) => right.score - left.score);
+  const best = ranked[0];
   return {
-    channels: channelFirst ? a : b,
-    anchors: channelFirst ? b : a,
-    channelFirst,
+    channels: best.channels,
+    anchors: best.anchors,
+    channelFirst: best.channelFirst,
+    exact: best.channels === expected,
   };
 }
 
@@ -78,6 +104,9 @@ function decode(
   confFloor: number,
 ) {
   const { channels, anchors, channelFirst } = readLayout(dims);
+  if (dims.length !== 3 || !(anchors > 0) || !(channels > 4)) {
+    throw new Error(`YOLO 输出维度无法解析：[${dims.join(",")}]`);
+  }
   const numLabels = Math.min(YOLO.numClasses, channels - 4);
   const read = (anchor: number, channel: number) =>
     channelFirst ? data[channel * anchors + anchor] : data[anchor * channels + channel];
@@ -216,10 +245,22 @@ scope.onmessage = async (event: MessageEvent<Request>) => {
       scope.postMessage({ id: request.id, ok: true, result: info });
       return;
     }
-    const result = await infer(request);
-    request.bitmap.close();
-    scope.postMessage({ id: request.id, ok: true, result });
+    // 单帧在途：上一帧未返回时直接丢弃本帧，避免多帧同时占用 WASM 线程
+    if (inferring) {
+      request.bitmap.close();
+      scope.postMessage({ id: request.id, ok: false, code: "BUSY", error: "YOLO 推理仍在进行中，本帧已丢弃" });
+      return;
+    }
+    inferring = true;
+    try {
+      const result = await infer(request);
+      request.bitmap.close();
+      scope.postMessage({ id: request.id, ok: true, result });
+    } finally {
+      inferring = false;
+    }
   } catch (error) {
+    if (request.type === "infer") request.bitmap.close();
     scope.postMessage({
       id: request.id,
       ok: false,

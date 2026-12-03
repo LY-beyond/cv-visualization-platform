@@ -122,4 +122,25 @@ describe("experiment report", () => {
     expect(reportFilename(report, "html")).toMatch(/\.html$/);
     expect(reportFilename(report, "json")).not.toContain("/");
   });
+
+  it("检测类结果在报告首页附二次统计，无框时保持为空", () => {
+    const base = snapshot();
+    const withBoxes = createExperimentReport(snapshot({
+      output: {
+        ...base.output!,
+        overlay: {
+          boxes: [
+            { box: [0, 0, 40, 40], label: "小框", score: 0.8 },
+            { box: [10, 10, 200, 200], label: "大框", score: 0.6 },
+          ],
+        },
+      },
+    }));
+    expect(withBoxes.detection?.total).toBe(2);
+    expect(withBoxes.detection?.groups).toHaveLength(2);
+    const html = renderReportHtml(withBoxes);
+    expect(html).toContain("检测结果二次统计");
+    expect(html).toContain("小目标");
+    expect(createExperimentReport(snapshot()).detection).toBeNull();
+  });
 });

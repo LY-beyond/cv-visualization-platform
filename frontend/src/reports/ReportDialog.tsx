@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
 import { createPortal } from "react-dom";
 
 import { api } from "../api/client";
+import DetectionStatsCard from "../cases/DetectionStatsCard";
 import type { ExperimentSnapshot } from "../experiments/types";
 import { downloadExperimentReport, printExperimentReport } from "./exportReport";
 import { createExperimentReport, type ReportNarrative } from "./reportModel";
@@ -196,6 +197,8 @@ export default function ReportDialog({ snapshot, chapterTitle = "", onClose }: R
                 </div>
                 <p className="mt-2 text-[11px] text-slate-400">结构化报告还包含 {report.steps.length} 个步骤、{report.charts.length} 个图表及其可提取数据表。</p>
               </section>
+
+              {report.detection && <DetectionStatsCard summary={report.detection} compact />}
 
               <div>
                 <label htmlFor="experiment-report-notes" className="text-xs font-medium text-slate-700 dark:text-slate-200">我的实验结论（可选）</label>

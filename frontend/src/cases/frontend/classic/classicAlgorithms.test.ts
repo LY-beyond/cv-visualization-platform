@@ -2,10 +2,15 @@ import { describe, expect, it } from "vitest";
 
 import {
   applyMorphology,
+  artifactSummary,
   binaryFromGray,
   houghLines,
   morphPass,
+  runClassicPipeline,
+  runPipelineSteps,
   structuringElement,
+  validatePipeline,
+  type PipelineStep,
 } from "./classicAlgorithms";
 
 function lineEdges(width: number, height: number, vertical: number | null, horizontal: number | null): Uint8Array {
@@ -112,5 +117,69 @@ describe("形态学运算", () => {
     const gray = new Float32Array([0, 100, 200, 255]);
     expect(Array.from(binaryFromGray(gray, 2, 2, 128))).toEqual([0, 0, 1, 1]);
     expect(Array.from(binaryFromGray(gray, 2, 2, 128, true))).toEqual([1, 1, 0, 0]);
+  });
+});
+
+describe("类型化经典视觉流水线", () => {
+  const element = structuringElement("rect", 3);
+
+  it("灰度→滤波→边缘→形态学 的类型链校验通过", () => {
+    const gray = new Float32Array(24 * 24).fill(120);
+    const result = runClassicPipeline(gray, 24, 24, {
+      sigma: 1,
+      lowRatio: 0.3,
+      highRatio: 0.6,
+      morphOp: "open",
+      element,
+      iterations: 1,
+    });
+    expect(result.errors).toEqual([]);
+    expect(result.stages.map((item) => item.artifact.kind)).toEqual(["image", "image", "binary", "binary"]);
+    expect(result.output?.kind).toBe("binary");
+    expect(result.stages[0].artifact.data).toHaveLength(24 * 24);
+  });
+
+  it("把掩码送进需要灰度图的算子会被链式校验拦截", () => {
+    const steps: PipelineStep[] = [
+      {
+        id: "gray",
+        title: "灰度化",
+        accepts: ["mask"],
+        produces: "image",
+        note: "测试用",
+        run: (input) => ({ ...input, kind: "image" }),
+      },
+    ];
+    expect(validatePipeline(steps, "image")).toEqual([
+      "第 1 步「灰度化」需要 mask，但收到 image",
+    ]);
+
+    const run = runPipelineSteps(steps, {
+      kind: "image",
+      width: 2,
+      height: 2,
+      data: new Float32Array(4),
+      label: "输入",
+    });
+    expect(run.stages).toHaveLength(0);
+    expect(run.output).toBeNull();
+    expect(run.errors).toHaveLength(1);
+  });
+
+  it("artifact 摘要区分二值前景数与灰度均值", () => {
+    expect(artifactSummary({
+      kind: "binary",
+      width: 2,
+      height: 1,
+      data: new Uint8Array([1, 0]),
+      label: "二值",
+    })).toBe("前景 1 px");
+    expect(artifactSummary({
+      kind: "image",
+      width: 2,
+      height: 1,
+      data: new Float32Array([10, 20]),
+      label: "灰度",
+    })).toBe("均值 15.0");
   });
 });

@@ -12,8 +12,11 @@ import {
   type SamSamplePreset,
 } from "../../inference/samConfig";
 import CaseFrame from "../CaseFrame";
+import { MASK_COLOR, parseColor, withAlpha } from "./shared/annotate";
 import "../samLab.css";
 import "../segformerLab.css";
+
+const MASK_RGB = parseColor(MASK_COLOR);
 
 const CASE: CaseMeta = {
   id: "sam_prompt",
@@ -523,18 +526,19 @@ function drawMask(
 ) {
   // 用 ImageData 直接写入遮罩
   const imgData = ctx.createImageData(width, height);
+  const { r, g, b } = MASK_RGB;
   for (let i = 0; i < data.length; i += 1) {
     const on = data[i] ? 1 : 0;
-    imgData.data[i * 4] = 8;      // R
-    imgData.data[i * 4 + 1] = 145; // G
-    imgData.data[i * 4 + 2] = 178; // B
+    imgData.data[i * 4] = r;
+    imgData.data[i * 4 + 1] = g;
+    imgData.data[i * 4 + 2] = b;
     imgData.data[i * 4 + 3] = on ? 255 * alpha : 0;
   }
   ctx.putImageData(imgData, 0, 0);
 
   if (showContour) {
     // 轮廓：扫描 mask 边界
-    ctx.strokeStyle = "rgba(56,189,248,0.95)";
+    ctx.strokeStyle = withAlpha(MASK_COLOR, 0.95);
     ctx.lineWidth = 2 / (ctx.canvas.clientWidth / width);
     for (let y = 0; y < height; y += 1) {
       for (let x = 0; x < width; x += 1) {
@@ -545,7 +549,7 @@ function drawMask(
         if (isEdge) {
           ctx.beginPath();
           ctx.arc(x + 0.5, y + 0.5, 0.8, 0, Math.PI * 2);
-          ctx.fillStyle = "rgba(56,189,248,0.95)";
+          ctx.fillStyle = withAlpha(MASK_COLOR, 0.95);
           ctx.fill();
         }
       }
@@ -566,9 +570,9 @@ function CandidateThumbMask({ candidate }: { candidate: SamCandidate }) {
     const imgData = ctx.createImageData(candidate.mask!.width, candidate.mask!.height);
     for (let i = 0; i < candidate.mask!.data.length; i += 1) {
       const on = candidate.mask!.data[i] ? 1 : 0;
-      imgData.data[i * 4] = 8;
-      imgData.data[i * 4 + 1] = 145;
-      imgData.data[i * 4 + 2] = 178;
+      imgData.data[i * 4] = MASK_RGB.r;
+      imgData.data[i * 4 + 1] = MASK_RGB.g;
+      imgData.data[i * 4 + 2] = MASK_RGB.b;
       imgData.data[i * 4 + 3] = on ? 220 : 0;
     }
     ctx.putImageData(imgData, 0, 0);

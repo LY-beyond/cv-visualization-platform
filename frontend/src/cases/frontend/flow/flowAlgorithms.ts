@@ -4,6 +4,7 @@
  */
 
 import { gaussianBlur, sobelGradients } from "../shared/imageUtil";
+import type { FlowLevelSample } from "./flowTimeline";
 
 export type FlowStatus =
   | "converged"
@@ -21,6 +22,8 @@ export interface FlowLevelTrace {
   residual: number;
   iterations: number;
   residuals: number[];
+  /** 双时间轴采样：iteration 0 为继承猜测，其后每次迭代一条（与 residuals 一一对应）。 */
+  samples: FlowLevelSample[];
   status: FlowStatus;
 }
 
@@ -65,6 +68,7 @@ interface LKLevelResult {
   status: FlowStatus;
   iterations: number;
   residuals: number[];
+  samples: FlowLevelSample[];
 }
 
 function mulberry32(seed: number) {
@@ -197,10 +201,11 @@ function lkIterative(
   let minEigen = 0;
   let residual = 0;
   const residuals: number[] = [];
+  const samples: FlowLevelSample[] = [{ iteration: 0, u: guess.u, v: guess.v, residual: null }];
 
   for (let iteration = 1; iteration <= options.maxIterations; iteration += 1) {
     if (cx + u < 0 || cy + v < 0 || cx + u > w - 1 || cy + v > h - 1) {
-      return { u, v, residual, ata, minEigen, status: "out-of-bounds", iterations: iteration - 1, residuals };
+      return { u, v, residual, ata, minEigen, status: "out-of-bounds", iterations: iteration - 1, residuals, samples };
     }
 
     let Ixx = 0;
@@ -230,36 +235,37 @@ function lkIterative(
     }
     ata = [Ixx, Ixy, Ixy, Iyy];
     if (count < minimumWindowSamples(win)) {
-      return { u, v, residual, ata, minEigen, status: "out-of-bounds", iterations: iteration - 1, residuals };
+      return { u, v, residual, ata, minEigen, status: "out-of-bounds", iterations: iteration - 1, residuals, samples };
     }
 
     const det = Ixx * Iyy - Ixy * Ixy;
     const trace = Ixx + Iyy;
     minEigen = (trace - Math.sqrt(Math.max(0, trace * trace - 4 * det))) / 2;
     if (!Number.isFinite(det) || det < 1e-3 || minEigen < options.minEigenThreshold) {
-      return { u, v, residual, ata, minEigen, status: "weak-texture", iterations: iteration - 1, residuals };
+      return { u, v, residual, ata, minEigen, status: "weak-texture", iterations: iteration - 1, residuals, samples };
     }
 
     const du = (Iyy * -Ixt - Ixy * -Iyt) / det;
     const dv = (Ixx * -Iyt - Ixy * -Ixt) / det;
     if (!Number.isFinite(du) || !Number.isFinite(dv)) {
-      return { u, v, residual, ata, minEigen, status: "max-iterations", iterations: iteration, residuals };
+      return { u, v, residual, ata, minEigen, status: "max-iterations", iterations: iteration, residuals, samples };
     }
     u += du;
     v += dv;
 
     const nextResidual = photometricResidual(A, B, w, h, cx, cy, u, v, win);
     if (nextResidual === null) {
-      return { u, v, residual, ata, minEigen, status: "out-of-bounds", iterations: iteration, residuals };
+      return { u, v, residual, ata, minEigen, status: "out-of-bounds", iterations: iteration, residuals, samples };
     }
     residual = nextResidual;
     residuals.push(residual);
+    samples.push({ iteration, u, v, residual });
     if (Math.hypot(du, dv) <= options.convergenceEpsilon) {
-      return { u, v, residual, ata, minEigen, status: "converged", iterations: iteration, residuals };
+      return { u, v, residual, ata, minEigen, status: "converged", iterations: iteration, residuals, samples };
     }
   }
 
-  return { u, v, residual, ata, minEigen, status: "max-iterations", iterations: options.maxIterations, residuals };
+  return { u, v, residual, ata, minEigen, status: "max-iterations", iterations: options.maxIterations, residuals, samples };
 }
 
 function normalizeOptions(options: LKOptions): Required<LKOptions> {
@@ -361,6 +367,7 @@ export function pyramidLK(
         residual: result.residual,
         iterations: result.iterations,
         residuals: result.residuals,
+        samples: result.samples,
         status: result.status,
       });
       if (result.status !== "converged") break;

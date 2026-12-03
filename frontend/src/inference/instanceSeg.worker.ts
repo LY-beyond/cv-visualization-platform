@@ -68,6 +68,9 @@ let loadInfo: InstanceModelInfo | null = null;
 let loading: Promise<InstanceModelInfo> | null = null;
 let ortReady: Promise<void> | null = null;
 let lastFrame: InferenceFrame | null = null;
+let inferring = false;
+let canvas: OffscreenCanvas | null = null;
+let tensorBuffer: Float32Array | null = null;
 
 function configureOrt(wasmDir: string): Promise<void> {
   if (ortReady) return ortReady;
@@ -129,7 +132,8 @@ function preprocess(bitmap: ImageBitmap): { tensor: Float32Array; letterbox: Let
   const resizedHeight = Math.max(1, Math.round(bitmap.height * scale));
   const padX = Math.floor((size - resizedWidth) / 2);
   const padY = Math.floor((size - resizedHeight) / 2);
-  const canvas = new OffscreenCanvas(size, size);
+  // 复用画布与张量缓冲：调阈值重放与连续推理都不再重复分配
+  canvas ??= new OffscreenCanvas(size, size);
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
   if (!ctx) throw new Error("无法创建实例分割预处理画布");
   ctx.fillStyle = "#727272";
@@ -138,7 +142,8 @@ function preprocess(bitmap: ImageBitmap): { tensor: Float32Array; letterbox: Let
 
   const rgba = ctx.getImageData(0, 0, size, size).data;
   const pixels = size * size;
-  const tensor = new Float32Array(pixels * 3);
+  if (!tensorBuffer || tensorBuffer.length !== pixels * 3) tensorBuffer = new Float32Array(pixels * 3);
+  const tensor = tensorBuffer;
   for (let index = 0; index < pixels; index += 1) {
     const src = index * 4;
     tensor[index] = rgba[src] / 255;
@@ -183,15 +188,23 @@ function modelBox(cx: number, cy: number, width: number, height: number): Instan
   return [x1, y1, x2, y2];
 }
 
+/** 判定两个输出：[1,116,8400] 预测头与 [1,32,160,160] 原型；兼容通道后置布局。 */
 function identifyOutputs(outputs: ort.InferenceSession.OnnxValueMapType) {
   const entries = Object.entries(outputs);
-  const prototype = entries.find(([, tensor]) => {
-    const dims = tensor.dims;
-    return dims.length === 4 && (dims[1] <= 64 || dims[3] <= 64);
-  });
-  const prediction = entries.find(
-    ([name, tensor]) => name !== prototype?.[0] && tensor.dims.length === 3,
-  );
+  const prototypes = entries
+    .filter(([, tensor]) => {
+      const dims = tensor.dims;
+      return dims.length === 4 && (dims[1] <= 64 || dims[3] <= 64);
+    })
+    .sort((left, right) => {
+      const volume = (dims: readonly number[]) => dims.slice(1).reduce((total, value) => total * value, 1);
+      return volume(right[1].dims) - volume(left[1].dims);
+    });
+  const predictions = entries
+    .filter(([name, tensor]) => name !== prototypes[0]?.[0] && tensor.dims.length === 3)
+    .sort((left, right) => Math.max(...right[1].dims) - Math.max(...left[1].dims));
+  const prediction = predictions[0];
+  const prototype = prototypes[0];
   if (!prediction || !prototype) {
     throw new Error(`YOLO11n-seg 输出格式不匹配：${entries.map(([, item]) => `[${item.dims.join(",")}]`).join(" / ")}`);
   }
@@ -433,10 +446,24 @@ scope.onmessage = async (event: MessageEvent<Request>) => {
       scope.postMessage({ id: request.id, ok: true, result: await load(request) });
       return;
     }
-    const result = request.type === "infer"
-      ? await infer(request)
-      : postprocess(lastFrame ?? (() => { throw new Error("请先执行一次实例分割前向"); })(), request.options);
-    if (request.type === "infer") request.bitmap.close();
+    if (inferring) {
+      if (request.type === "infer") request.bitmap.close();
+      scope.postMessage({ id: request.id, ok: false, code: "BUSY", error: "实例分割推理仍在进行中，本请求已丢弃" });
+      return;
+    }
+    if (request.type === "infer") {
+      inferring = true;
+      try {
+        const result = await infer(request);
+        request.bitmap.close();
+        const transfer = result.instances.map((item) => item.mask.data.buffer);
+        scope.postMessage({ id: request.id, ok: true, result }, transfer);
+      } finally {
+        inferring = false;
+      }
+      return;
+    }
+    const result = postprocess(lastFrame ?? (() => { throw new Error("请先执行一次实例分割前向"); })(), request.options);
     const transfer = result.instances.map((item) => item.mask.data.buffer);
     scope.postMessage({ id: request.id, ok: true, result }, transfer);
   } catch (error) {

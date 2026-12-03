@@ -17,6 +17,8 @@ import {
 import { COCO_CLASSES, classCn } from "../../inference/yoloConfig";
 import StepPlayer, { type StepPlayerStep } from "../../viz/StepPlayer";
 import CaseFrame from "../CaseFrame";
+import { drawAnnotationBox, drawTag as drawAnnotationTag } from "./shared/annotate";
+import MaskPostprocessPanel from "./seg/MaskPostprocessPanel";
 
 type ViewMode = "instances" | "semantic" | "focus";
 type ModelState = "loading" | "ready" | "error";
@@ -279,38 +281,8 @@ function rgbOf(hex: string): [number, number, number] {
   return [(value >> 16) & 255, (value >> 8) & 255, value & 255];
 }
 
-function roundedRect(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  width: number,
-  height: number,
-  radius: number,
-): void {
-  const r = Math.min(radius, width / 2, height / 2);
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + width, y, x + width, y + height, r);
-  ctx.arcTo(x + width, y + height, x, y + height, r);
-  ctx.arcTo(x, y + height, x, y, r);
-  ctx.arcTo(x, y, x + width, y, r);
-  ctx.closePath();
-}
-
 function drawTag(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, color: string): void {
-  ctx.save();
-  ctx.font = "600 11px ui-sans-serif, system-ui, sans-serif";
-  const width = ctx.measureText(text).width + 10;
-  const height = 18;
-  const left = Math.max(2, Math.min(x, ctx.canvas.width - width - 2));
-  const top = y - height < 2 ? y + 2 : y - height;
-  ctx.fillStyle = color;
-  roundedRect(ctx, left, top, width, height, 4);
-  ctx.fill();
-  ctx.fillStyle = "#ffffff";
-  ctx.textBaseline = "middle";
-  ctx.fillText(text, left + 5, top + height / 2 + 0.5);
-  ctx.restore();
+  drawAnnotationTag(ctx, text, { x1: x, y1: y, x2: x, y2: y }, color, { style: { tagHeight: 18 } });
 }
 
 function drawBox(
@@ -320,14 +292,14 @@ function drawBox(
   options: { alpha?: number; width?: number; dash?: number[]; tag?: string } = {},
 ): void {
   const [x1, y1, x2, y2] = bbox;
-  ctx.save();
-  ctx.globalAlpha = options.alpha ?? 1;
-  ctx.strokeStyle = color;
-  ctx.lineWidth = options.width ?? 1.8;
-  ctx.setLineDash(options.dash ?? []);
-  ctx.strokeRect(x1, y1, Math.max(1, x2 - x1), Math.max(1, y2 - y1));
-  if (options.tag) drawTag(ctx, options.tag, x1, y1, color);
-  ctx.restore();
+  drawAnnotationBox(ctx, { x1, y1, x2, y2 }, {
+    color,
+    alpha: options.alpha,
+    width: options.width ?? 1.8,
+    dash: options.dash,
+    tag: options.tag,
+    style: { tagHeight: 18 },
+  });
 }
 
 function drawMasks(
@@ -973,6 +945,8 @@ export default function InstanceSegLab({ meta }: { meta: CaseMeta }) {
           </section>
         </aside>
       </div>
+
+      <MaskPostprocessPanel />
     </CaseFrame>
   );
 }

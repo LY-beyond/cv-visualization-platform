@@ -18,6 +18,7 @@ import {
   type YoloSample,
 } from "../../inference/yoloConfig";
 import CaseFrame from "../CaseFrame";
+import { drawAnnotationBox } from "./shared/annotate";
 import "../segformerLab.css";
 import "../yoloLab.css";
 
@@ -99,57 +100,6 @@ function colorOf(box: YoloBox): string {
   return box.color ?? colorForClass(box.classId);
 }
 
-function rgba(hex: string, alpha: number): string {
-  const value = hex.replace("#", "");
-  const normalized =
-    value.length === 3
-      ? value
-          .split("")
-          .map((char) => `${char}${char}`)
-          .join("")
-      : value;
-  const parsed = Number.parseInt(normalized, 16);
-  return `rgba(${(parsed >> 16) & 255}, ${(parsed >> 8) & 255}, ${parsed & 255}, ${alpha})`;
-}
-
-function roundRect(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  width: number,
-  height: number,
-  radius: number,
-) {
-  const r = Math.min(radius, width / 2, height / 2);
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + width, y, x + width, y + height, r);
-  ctx.arcTo(x + width, y + height, x, y + height, r);
-  ctx.arcTo(x, y + height, x, y, r);
-  ctx.arcTo(x, y, x + width, y, r);
-  ctx.closePath();
-}
-
-function drawTag(
-  ctx: CanvasRenderingContext2D,
-  text: string,
-  x: number,
-  y: number,
-  color: string,
-) {
-  ctx.font = "600 11px ui-sans-serif, system-ui, sans-serif";
-  const width = ctx.measureText(text).width + 10;
-  const height = 17;
-  const left = Math.max(2, Math.min(x, ctx.canvas.width - width - 2));
-  const top = y - height < 2 ? y + 2 : y - height;
-  ctx.fillStyle = color;
-  roundRect(ctx, left, top, width, height, 4);
-  ctx.fill();
-  ctx.fillStyle = "#ffffff";
-  ctx.textBaseline = "middle";
-  ctx.fillText(text, left + 5, top + height / 2 + 0.5);
-}
-
 function drawBox(
   ctx: CanvasRenderingContext2D,
   box: { x1: number; y1: number; x2: number; y2: number },
@@ -157,29 +107,12 @@ function drawBox(
   color: string,
   options: { dash?: number[]; width?: number; alpha?: number; tag?: string; cross?: boolean },
 ) {
-  const x = box.x1 * scale;
-  const y = box.y1 * scale;
-  const width = Math.max(1, (box.x2 - box.x1) * scale);
-  const height = Math.max(1, (box.y2 - box.y1) * scale);
-  ctx.save();
-  ctx.globalAlpha = options.alpha ?? 1;
-  ctx.strokeStyle = color;
-  ctx.lineWidth = options.width ?? 2;
-  ctx.setLineDash(options.dash ?? []);
-  ctx.strokeRect(x, y, width, height);
-  ctx.setLineDash([]);
-  if (options.cross) {
-    ctx.beginPath();
-    ctx.moveTo(x + width / 2 - 4, y + height / 2);
-    ctx.lineTo(x + width / 2 + 4, y + height / 2);
-    ctx.moveTo(x + width / 2, y + height / 2 - 4);
-    ctx.lineTo(x + width / 2, y + height / 2 + 4);
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 1;
-    ctx.stroke();
-  }
-  if (options.tag) drawTag(ctx, options.tag, x, y, rgba(color, 0.92));
-  ctx.restore();
+  drawAnnotationBox(ctx, {
+    x1: box.x1 * scale,
+    y1: box.y1 * scale,
+    x2: box.x2 * scale,
+    y2: box.y2 * scale,
+  }, { color, ...options });
 }
 
 export default function YoloLab({ meta }: { meta: CaseMeta }) {
@@ -210,6 +143,7 @@ export default function YoloLab({ meta }: { meta: CaseMeta }) {
   const miniRef = useRef<HTMLCanvasElement | null>(null);
   const modelRef = useRef<"idle" | "loading" | "ready" | "error">("idle");
   const runSeq = useRef(0);
+  const runningRef = useRef(false);
 
   const sample = useMemo(() => samples.find((item) => item.id === sampleId) ?? null, [samples, sampleId]);
   const steps = mode === "yolo" ? YOLO_STEPS : (rcnn?.rcnnSteps ?? []).map((item) => ({
@@ -300,7 +234,8 @@ export default function YoloLab({ meta }: { meta: CaseMeta }) {
   }, []);
 
   const runModel = useCallback(async (url: string) => {
-    if (modelRef.current !== "ready" || !url) return;
+    if (modelRef.current !== "ready" || !url || runningRef.current) return;
+    runningRef.current = true;
     const seq = runSeq.current + 1;
     runSeq.current = seq;
     setInferState("running");
@@ -319,6 +254,8 @@ export default function YoloLab({ meta }: { meta: CaseMeta }) {
       setInferState("error");
       setError(inferError instanceof Error ? inferError.message : "YOLO 推理失败");
       setSource("preset");
+    } finally {
+      runningRef.current = false;
     }
   }, []);
 

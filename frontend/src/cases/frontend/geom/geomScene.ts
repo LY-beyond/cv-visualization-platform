@@ -5,7 +5,14 @@
 import * as THREE from "three";
 
 import { createThreeStage, type ThreeStage } from "../shared/threeStage";
-import { CX, CY, FOCAL, IMG_H, IMG_W, type StereoRig, type Vec3 } from "./geomAlgorithms";
+import { FOCAL, IMG_H, IMG_W, type StereoRig, type Vec3 } from "./geomAlgorithms";
+import {
+  IDENTITY_QUAT,
+  frustumSegments,
+  intrinsicsFromFocal,
+  rayEndpoint,
+  type CameraPose,
+} from "./pose";
 
 export interface GeomSceneHandle {
   update: (rig: StereoRig, selected: number, triPoint: Vec3 | null, mode: "epipolar" | "triangulation", jitter: number) => void;
@@ -36,27 +43,17 @@ export function createGeomScene(container: HTMLElement): GeomSceneHandle {
     }
   };
 
+  const intrinsics = intrinsicsFromFocal(FOCAL, IMG_W, IMG_H);
+  const poseOf = (cam: Vec3): CameraPose => ({ position: cam, quaternion: IDENTITY_QUAT });
+
   const frustum = (cam: Vec3, color: number) => {
-    const nearZ = 3;
-    const hw = ((IMG_W / 2) / FOCAL) * nearZ;
-    const hh = ((IMG_H / 2) / FOCAL) * nearZ;
-    const corners: Vec3[] = [
-      [cam[0] - hw, cam[1] - hh, cam[2] + nearZ],
-      [cam[0] + hw, cam[1] - hh, cam[2] + nearZ],
-      [cam[0] + hw, cam[1] + hh, cam[2] + nearZ],
-      [cam[0] - hw, cam[1] + hh, cam[2] + nearZ],
-    ];
-    const g = new THREE.Group();
+    const segments = frustumSegments(poseOf(cam), intrinsics, 3);
     const pts: THREE.Vector3[] = [];
-    for (const c of corners) {
-      pts.push(new THREE.Vector3(cam[0], cam[1], cam[2]));
-      pts.push(new THREE.Vector3(c[0], c[1], c[2]));
+    for (const [from, to] of segments) {
+      pts.push(new THREE.Vector3(from[0], from[1], from[2]));
+      pts.push(new THREE.Vector3(to[0], to[1], to[2]));
     }
-    // 闭合近平面
-    for (let i = 0; i < 4; i += 1) {
-      pts.push(new THREE.Vector3(corners[i][0], corners[i][1], corners[i][2]));
-      pts.push(new THREE.Vector3(corners[(i + 1) % 4][0], corners[(i + 1) % 4][1], corners[(i + 1) % 4][2]));
-    }
+    const g = new THREE.Group();
     const line = new THREE.LineSegments(
       new THREE.BufferGeometry().setFromPoints(pts),
       new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.7 }),
@@ -113,30 +110,25 @@ export function createGeomScene(container: HTMLElement): GeomSceneHandle {
     if (selected >= 0 && selected < rig.points3D.length) {
       const X = rig.points3D[selected];
       // 反投影射线：左相机→观测像素方向，右相机→观测像素方向
-      const leftDir = [
-        (rig.leftProj[selected][0] - CX) / FOCAL,
-        (rig.leftProj[selected][1] - CY) / FOCAL,
-        1,
-      ];
-      const ln = Math.hypot(leftDir[0], leftDir[1], leftDir[2]);
-      const rightDir = [
-        (rig.rightProj[selected][0] - CX) / FOCAL,
-        (rig.rightProj[selected][1] - CY) / FOCAL,
-        1,
-      ];
-      const rn = Math.hypot(rightDir[0], rightDir[1], rightDir[2]);
+      // 反投影射线：由共享位姿函数把观测像素映射为世界射线
       const far = 14;
-      const makeRay = (origin: Vec3, dir: number[], len: number, color: number) => {
+      const makeRay = (origin: Vec3, endpoint: Vec3, color: number) => {
         const pts = [
           new THREE.Vector3(origin[0], origin[1], origin[2]),
-          new THREE.Vector3(origin[0] + (dir[0] / len) * far, origin[1] + (dir[1] / len) * far, origin[2] + (dir[2] / len) * far),
+          new THREE.Vector3(endpoint[0], endpoint[1], endpoint[2]),
         ];
         const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color }));
         line.userData.dynamic = true;
         group.add(line);
       };
-      makeRay(rig.cameraLeft, leftDir, ln, 0x3b82f6);
-      makeRay(rig.cameraRight, rightDir, rn, 0xf97316);
+      const leftEndpoint = rayEndpoint(
+        poseOf(rig.cameraLeft), intrinsics, rig.leftProj[selected][0], rig.leftProj[selected][1], far,
+      );
+      const rightEndpoint = rayEndpoint(
+        poseOf(rig.cameraRight), intrinsics, rig.rightProj[selected][0], rig.rightProj[selected][1], far,
+      );
+      makeRay(rig.cameraLeft, leftEndpoint, 0x3b82f6);
+      makeRay(rig.cameraRight, rightEndpoint, 0xf97316);
 
       // 选中 3D 点
       const selSphere = new THREE.Mesh(

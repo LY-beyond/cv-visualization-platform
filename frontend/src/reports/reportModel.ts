@@ -1,4 +1,5 @@
 import type { ExperimentMetric, ExperimentSnapshot } from "../experiments/types";
+import { detectionFromOverlay, type DetectionSummary } from "../cases/shared/detectionStats";
 import { buildOfflineNarrative } from "./reportNarrative";
 
 export const REPORT_SCHEMA_VERSION = "cvp.experiment-report.v1" as const;
@@ -60,6 +61,8 @@ export interface ExperimentReport {
   groundTruth: ExperimentSnapshot["groundTruth"];
   parameters: Record<string, unknown>;
   metrics: { name: string; value: ExperimentMetric }[];
+  /** 检测类案例的二次统计（总量 + 分组 + 尺寸分档 + TopN + 均值），无检测框时为 null。 */
+  detection: DetectionSummary | null;
   steps: ReportStep[];
   charts: ReportChart[];
   images: ReportImage[];
@@ -192,6 +195,7 @@ export function createExperimentReport(snapshot: ExperimentSnapshot, options: Cr
     groundTruth: { ...snapshot.groundTruth },
     parameters: toSerializable(snapshot.parameters) as Record<string, unknown>,
     metrics: Object.entries(snapshot.metrics).map(([name, value]) => ({ name, value })),
+    detection: detectionFromOverlay(output?.overlay),
     steps: sourceSteps.map((step, index) => ({
       title: text(step.title, `步骤 ${index + 1}`),
       description: typeof step.description === "string" ? step.description : undefined,

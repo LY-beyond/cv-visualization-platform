@@ -26,9 +26,12 @@ export default function StereoLab({ meta }: { meta: CaseMeta }) {
   const [leftName, setLeftName] = useState("合成双目");
   const [rightName, setRightName] = useState("合成双目");
 
+  const [method, setMethod] = useState<"block" | "sgbm">("block");
   const [cost, setCost] = useState<"SAD" | "SSD" | "NCC">("SAD");
   const [window, setWindow] = useState(7);
   const [disparity, setDisparity] = useState(48);
+  const [uniqueness, setUniqueness] = useState(10);
+  const [vShift, setVShift] = useState(0);
   const [noise, setNoise] = useState(0.3);
   const [focal, setFocal] = useState(600);
   const [baseline, setBaseline] = useState(0.12);
@@ -48,8 +51,8 @@ export default function StereoLab({ meta }: { meta: CaseMeta }) {
     try {
       const result = await api.cases.execute("block_matching", {
         params: {
-          cost, window, disparity_range: disparity, noise, focal, baseline,
-          probe_x: probeX, probe_y: probeY, median,
+          method, cost, window, disparity_range: disparity, noise, focal, baseline,
+          uniqueness, v_shift: vShift, probe_x: probeX, probe_y: probeY, median,
         },
         inputs: leftImage && rightImage ? { left: leftImage, right: rightImage } : null,
       });
@@ -95,18 +98,32 @@ export default function StereoLab({ meta }: { meta: CaseMeta }) {
         <div className="space-y-3">
           <LabPanel title="匹配参数">
             <div className="space-y-2.5">
-              <Segmented<"SAD" | "SSD" | "NCC">
-                label="代价函数"
-                value={cost}
-                onChange={setCost}
+              <Segmented<"block" | "sgbm">
+                label="匹配方法"
+                value={method}
+                onChange={setMethod}
                 options={[
-                  { value: "SAD", label: "SAD" },
-                  { value: "SSD", label: "SSD" },
-                  { value: "NCC", label: "NCC" },
+                  { value: "block", label: "块匹配" },
+                  { value: "sgbm", label: "SGBM" },
                 ]}
               />
+              {method === "block" ? (
+                <Segmented<"SAD" | "SSD" | "NCC">
+                  label="代价函数"
+                  value={cost}
+                  onChange={setCost}
+                  options={[
+                    { value: "SAD", label: "SAD" },
+                    { value: "SSD", label: "SSD" },
+                    { value: "NCC", label: "NCC" },
+                  ]}
+                />
+              ) : (
+                <SliderRow label="唯一性阈值" value={uniqueness} min={5} max={30} step={1} onChange={setUniqueness} suffix="%" hint="最优代价需比次优低该比例" />
+              )}
               <SliderRow label="窗口大小" value={window} min={3} max={9} onChange={setWindow} hint="仅支持奇数窗口" />
               <SliderRow label="视差范围" value={disparity} min={16} max={96} step={8} onChange={setDisparity} />
+              <SliderRow label="右图垂直错位" value={vShift} min={0} max={6} onChange={setVShift} suffix=" px" hint="大于 0 表示未校正，用来看极线约束被破坏后的退化" />
               <SliderRow label="合成噪声 σ" value={noise} min={0} max={1.2} step={0.1} onChange={setNoise} hint="仅合成场景生效" />
               <SliderRow label="焦距 f（像素）" value={focal} min={200} max={1500} step={50} onChange={setFocal} />
               <SliderRow label="基线 B（米）" value={baseline} min={0.02} max={0.6} step={0.02} onChange={setBaseline} />

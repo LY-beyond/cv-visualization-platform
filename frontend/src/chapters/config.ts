@@ -163,6 +163,16 @@ export const chapters: ChapterConfig[] = [
         ],
       },
       {
+        title: "频域分析",
+        points: [
+          "DFT / FFT：把图像分解为不同频率的正弦分量，低频对应整体亮度与缓变区域，高频对应边缘与纹理。",
+          "DCT：能量更集中在左上角低频系数，是 JPEG 等压缩方法的基础；只保留部分系数即可近似重建。",
+          "DWT：Haar 单层分解得到 LL 近似与 LH/HL/HH 三个方向细节，子带尺寸为原图一半且可精确重建。",
+          "谱图显示通常用 log(1+|F|) 压缩动态范围；比较频带能量时必须回到原始功率 r² + i²，否则对数会改变占比。",
+          "感知哈希（pHash）复用 DCT：取左上 8×8 低频系数、排除 DC 后取中值二值化，得到 64 bit 指纹，用汉明距离判断两幅画面是否近似相同。",
+        ],
+      },
+      {
         title: "卷积与池化",
         points: [
           "卷积：滑动窗口加权求和，提取局部模式；步长与填充决定输出尺寸。",
@@ -198,6 +208,18 @@ export const chapters: ChapterConfig[] = [
         expression: "LBP = Σ(p=0→7) s(g_p − g_c)·2^p，s(x)=1(x≥0) 否则 0",
         latex: "\\text{LBP} = \\sum_{p=0}^{7} s(g_p - g_c)\\cdot 2^p",
         note: "比较 8 邻域像素 g_p 与中心像素 g_c 的灰度大小，得到 8 位二进制编码。",
+      },
+      {
+        name: "二维离散傅里叶变换",
+        expression: "F(u,v) = Σx Σy f(x,y)·e^(−j2π(ux/M + vy/N))",
+        latex: "F(u,v) = \\sum_{x=0}^{M-1}\\sum_{y=0}^{N-1} f(x,y)\\,e^{-j2\\pi(ux/M+vy/N)}",
+        note: "幅度谱表示各频率分量强度；显示时取 log(1+|F|) 压缩动态范围。",
+      },
+      {
+        name: "二维 DCT-II",
+        expression: "C(u,v) = α(u)α(v) Σx Σy f(x,y) cos(π(2x+1)u/2M) cos(π(2y+1)v/2N)",
+        latex: "C(u,v) = \\alpha(u)\\alpha(v)\\sum_x\\sum_y f(x,y)\\cos\\frac{\\pi(2x+1)u}{2M}\\cos\\frac{\\pi(2y+1)v}{2N}",
+        note: "正交变换把能量集中到低频，保留左上角系数即可近似重建。",
       },
       {
         name: "二维卷积",
@@ -469,6 +491,14 @@ export const chapters: ChapterConfig[] = [
           "YOLOv8/YOLO11 是 Ultralytics 的工程集大成版本，无正式论文但已是工业事实标准；YOLOv12/v13 把注意力与超图关联引入实时检测，可作为“工程迭代”与“学术创新”两条线的对照。",
           "工业异常检测是“只给正常样本”的特殊检测分支：PatchCore 用预训练特征构建记忆库，WinCLIP 与 AdaptCLIP 借 CLIP 的图文对齐做零样本迁移，正好与第 9 章多模态内容衔接。",
           "本章下方“最新模型参考清单”已挂载 YOLOv8/YOLO11、DETR 系与 PatchCore、WinCLIP、AdaptCLIP，可按“是否有锚框 / 是否需要 NMS / 是否需要缺陷样本”三个维度做对比。",
+        ],
+      },
+      {
+        title: "实时检测的系统约束",
+        points: [
+          "实时检测的吞吐由调度决定：客户端单帧在途、服务端最小间隔、迟到帧直接丢弃，延迟才能保持恒定。",
+          "排队不会提高准确率，只会让画面越来越旧；拒绝请求则牺牲吞吐换取稳定，三种策略要按场景取舍。",
+          "帧率、延迟分位数与丢弃率都应来自可实测的计时与滑动窗口统计，不能用模型置信度冒充性能指标。",
         ],
       },
     ],

@@ -21,6 +21,13 @@ import {
   type FlowStatus,
   type FlowVec,
 } from "./flow/flowAlgorithms";
+import {
+  buildEntityTimeline,
+  residualDensity,
+  resolveAt,
+  resolveByGlobalIteration,
+  totalIterations,
+} from "./flow/flowTimeline";
 
 const SYNTHETIC_W = 256;
 const SYNTHETIC_H = 192;
@@ -29,6 +36,7 @@ const VIDEO_FRAME_INTERVAL = 1 / 30;
 
 type SourceMode = "synthetic" | "pair" | "video";
 type ViewMode = "arrows" | "dense";
+type TimelineMode = "levels" | "global";
 
 interface FramePair {
   aCanvas: HTMLCanvasElement;
@@ -145,6 +153,10 @@ export default function OpticalFlowLab({ meta }: { meta: CaseMeta }) {
   const [consistencyThreshold, setConsistencyThreshold] = useState(1.5);
   const [seed, setSeed] = useState(7);
   const [probeIndex, setProbeIndex] = useState<number | null>(null);
+  const [timelineMode, setTimelineMode] = useState<TimelineMode>("levels");
+  const [timelineLevelIndex, setTimelineLevelIndex] = useState(0);
+  const [timelineSampleIndex, setTimelineSampleIndex] = useState(0);
+  const [timelineGlobal, setTimelineGlobal] = useState(0);
 
   const [pairA, setPairA] = useState<HTMLImageElement | null>(null);
   const [pairB, setPairB] = useState<HTMLImageElement | null>(null);
@@ -414,6 +426,34 @@ export default function OpticalFlowLab({ meta }: { meta: CaseMeta }) {
   const probeTruth = probe && mode === "synthetic" && frames
     ? syntheticGroundTruth([probe], frames.width, frames.height, dx, dy, rot)[0]
     : null;
+
+  // rerun「选中即查询」：选中实体变化时回到最粗层的初始时刻，时间光标重新解析
+  useEffect(() => {
+    setTimelineMode("levels");
+    setTimelineLevelIndex(0);
+    setTimelineSampleIndex(0);
+    setTimelineGlobal(0);
+  }, [probeIndex]);
+
+  const entityTimeline = useMemo(
+    () => (probe ? buildEntityTimeline(probeIndex ?? 0, probe.x, probe.y, probe.trajectory) : null),
+    [probe, probeIndex],
+  );
+  const timelineLevels = entityTimeline?.levels ?? [];
+  const timelineGlobalTotal = entityTimeline ? totalIterations(entityTimeline) : 0;
+  const resolved = useMemo(() => {
+    if (!entityTimeline) return null;
+    if (timelineMode === "global") return resolveByGlobalIteration(entityTimeline, timelineGlobal);
+    return resolveAt(entityTimeline, timelineLevelIndex, timelineSampleIndex);
+  }, [entityTimeline, timelineGlobal, timelineLevelIndex, timelineMode, timelineSampleIndex]);
+  const activeLevelIndex = resolved
+    ? Math.max(0, timelineLevels.findIndex((item) => item.level === resolved.level))
+    : timelineLevelIndex;
+  const density = useMemo(
+    () => (entityTimeline ? residualDensity(entityTimeline, activeLevelIndex) : []),
+    [activeLevelIndex, entityTimeline],
+  );
+  const densityMax = Math.max(...density.map((item) => item.value), 1e-6);
 
   const invalidateMedia = () => {
     runIdRef.current += 1;
@@ -738,6 +778,107 @@ export default function OpticalFlowLab({ meta }: { meta: CaseMeta }) {
                       反向 ({probe.backward.u.toFixed(2)}, {probe.backward.v.toFixed(2)}) · {STATUS_LABELS[probe.backward.status]} · 残差 {probe.backward.residual.toFixed(2)}
                     </p>
                   )}
+                  <div className="mt-2 space-y-1.5 rounded-lg border border-slate-200 p-2 dark:border-slate-700">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="font-semibold text-slate-600 dark:text-slate-300">双时间轴回放</p>
+                      <span className="text-[9px] text-slate-400">同一轨迹 · 两条时间轴</span>
+                    </div>
+                    <Segmented<TimelineMode>
+                      label="时间轴模式"
+                      value={timelineMode}
+                      onChange={setTimelineMode}
+                      options={[
+                        { value: "levels", label: "层 × 迭代" },
+                        { value: "global", label: "累计迭代" },
+                      ]}
+                    />
+                    {timelineMode === "levels" ? (
+                      <>
+                        {timelineLevels.length > 1 && (
+                          <Segmented<string>
+                            label="金字塔层时间轴"
+                            value={String(timelineLevelIndex)}
+                            onChange={(next) => {
+                              const index = Number(next);
+                              setTimelineLevelIndex(index);
+                              setTimelineSampleIndex((previous) =>
+                                Math.min(previous, Math.max(0, (timelineLevels[index]?.samples.length ?? 1) - 1)),
+                              );
+                            }}
+                            options={timelineLevels.map((item, index) => ({
+                              value: String(index),
+                              label: `L${item.level}·1/${item.scale}`,
+                            }))}
+                          />
+                        )}
+                        {(timelineLevels[timelineLevelIndex]?.samples.length ?? 0) > 1 ? (
+                          <SliderRow
+                            label="层内迭代"
+                            value={timelineSampleIndex}
+                            min={0}
+                            max={(timelineLevels[timelineLevelIndex]?.samples.length ?? 1) - 1}
+                            onChange={setTimelineSampleIndex}
+                          />
+                        ) : (
+                          <p className="text-[9px] text-slate-400">该层只有初始猜测（未进入有效迭代）。</p>
+                        )}
+                      </>
+                    ) : (
+                      <SliderRow
+                        label="累计迭代"
+                        value={Math.min(timelineGlobal, timelineGlobalTotal)}
+                        min={0}
+                        max={timelineGlobalTotal}
+                        onChange={setTimelineGlobal}
+                      />
+                    )}
+                    {resolved && (
+                      <>
+                        <div className="grid grid-cols-2 gap-1">
+                          <Stat label="位移 u（原图 px）" value={resolved.uOriginal.toFixed(2)} />
+                          <Stat label="位移 v（原图 px）" value={resolved.vOriginal.toFixed(2)} />
+                          <Stat label="光度残差" value={resolved.residual === null ? "未评估" : resolved.residual.toFixed(2)} />
+                          <Stat label="所在层" value={`L${resolved.level} · 1/${resolved.scale}`} />
+                        </div>
+                        <p className="text-[9px] leading-relaxed text-slate-400">
+                          {resolved.iteration === 0
+                            ? "该时刻是继承自粗层的初始猜测，尚未在本层评估。"
+                            : `同一时刻可在两条时间轴互查：层内第 ${resolved.iteration} 次 ⇄ 累计第 ${resolved.globalIteration} 次。`}
+                          {resolved.isLevelEnd ? " 该层到此结束。" : ""}
+                        </p>
+                        {density.length > 1 && (
+                          <div>
+                            <p className="mb-1 text-[9px] text-slate-400">残差密度 · 当前层逐迭代（点击跳转）</p>
+                            <div className="flex h-8 items-end gap-0.5">
+                              {density.map((item) => (
+                                <button
+                                  key={item.iteration}
+                                  type="button"
+                                  aria-label={`跳到层内第 ${item.iteration} 次迭代${item.estimated ? "（初始猜测）" : `，残差 ${item.value.toFixed(2)}`}`}
+                                  onClick={() => {
+                                    if (timelineMode === "levels") {
+                                      setTimelineSampleIndex(item.iteration);
+                                    } else {
+                                      let before = 0;
+                                      for (let i = 0; i < activeLevelIndex; i += 1) {
+                                        before += Math.max(0, (timelineLevels[i]?.samples.length ?? 1) - 1);
+                                      }
+                                      setTimelineGlobal(before + item.iteration);
+                                    }
+                                  }}
+                                  className="flex-1 rounded-sm transition-opacity hover:opacity-80"
+                                  style={{
+                                    height: item.estimated ? "14%" : `${Math.max(10, (item.value / densityMax) * 100)}%`,
+                                    backgroundColor: item.estimated ? "#64748b" : heatColor(item.value / densityMax, HEAT_ORANGE),
+                                  }}
+                                />
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
                   <div className="mt-2 space-y-1.5">
                     <p className="font-semibold text-slate-600 dark:text-slate-300">逐层轨迹（位移已换算到原图）</p>
                     {probe.trajectory.map((trace) => (

@@ -122,6 +122,36 @@ describe("pyramidLK", () => {
     expect(flow.minEigen).toBeCloseTo(0, 8);
     expect(flow.trajectory[flow.trajectory.length - 1]?.status).toBe("weak-texture");
   });
+
+  it("每层轨迹携带双时间轴采样：初始猜测 + 逐迭代残差", () => {
+    const a = randomTexture(W, H, 31);
+    const b = warp(a, W, H, 5, -3, 0);
+    const points = makeGrid(W, H, 16).filter(({ x, y }) => x >= 24 && x < W - 24 && y >= 24 && y < H - 24);
+    const flows = pyramidLK(a, b, W, H, points, 4, 3, { maxIterations: 15 });
+    const tracked = flows.find((flow) => flow.valid && flow.trajectory.length > 1);
+    expect(tracked).toBeDefined();
+
+    for (const trace of tracked!.trajectory) {
+      // 采样序列恒为「初始猜测 + 每次迭代一条」，与 residuals 一一对应
+      expect(trace.samples.length).toBe(trace.residuals.length + 1);
+      expect(trace.samples[0].iteration).toBe(0);
+      expect(trace.samples[0].residual).toBeNull();
+      trace.samples.slice(1).forEach((entry, index) => {
+        expect(entry.iteration).toBe(index + 1);
+        expect(entry.residual).toBeCloseTo(trace.residuals[index]!, 10);
+      });
+    }
+    for (const trace of tracked!.trajectory.filter((item) => item.status === "converged")) {
+      expect(trace.samples.length - 1).toBe(trace.iterations);
+    }
+    // 粗层最终位移（换算原图）与细层初始猜测一致
+    for (let index = 1; index < tracked!.trajectory.length; index += 1) {
+      const coarse = tracked!.trajectory[index - 1]!;
+      const fine = tracked!.trajectory[index]!;
+      expect(coarse.samples[coarse.samples.length - 1]!.u * coarse.scale)
+        .toBeCloseTo(fine.samples[0]!.u * fine.scale, 6);
+    }
+  });
 });
 
 describe("bidirectionalLK", () => {

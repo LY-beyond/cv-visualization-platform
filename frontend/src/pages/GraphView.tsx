@@ -1,19 +1,19 @@
 import { useCallback, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import type { EChartsOption } from "echarts";
 
 import { activeChapters } from "../chapters/config";
 import { findLevel, learningLevels, learningWorlds, type LearningLevel } from "../chapters/learningPath";
 import { labs } from "../data/labs";
 import { deriveLevelProgress, progressPercent, useProgressStore } from "../stores/progressStore";
 import ThemedChart from "../viz/ThemedChart";
-
-const WORLD_COLOR: Record<string, string> = {
-  foundations: "#2563eb",
-  "deep-vision": "#7c3aed",
-  "recognition-segmentation": "#0d9488",
-  "recognition-frontier": "#d97706",
-};
+import {
+  buildGraphModel,
+  resolveGraphAction,
+  WORLD_COLOR,
+  type GraphNode,
+  type GraphSource,
+} from "./graph/graphModel";
+import { buildGraphOption, graphKindText, type GraphLayoutKind } from "./graph/graphOptions";
 
 /** 五次上机实验对应的主章节，用于图谱过滤与连线。 */
 const LAB_CHAPTER: Record<string, string> = {
@@ -24,245 +24,77 @@ const LAB_CHAPTER: Record<string, string> = {
   lab5: "ch5",
 };
 
-interface GraphNode {
-  id: string;
-  name: string;
-  kind: "chapter" | "level" | "case" | "lab";
-  category: number;
-  symbolSize: number;
-  chapterId?: string;
-  levelId?: string;
-  labId?: string;
-  itemStyle?: { color: string };
-}
+const CASE_BUDGET = 200;
 
-/** 知识图谱：章节 / 关卡 / 案例 / 实验四类节点，支持缩放拖拽与点击直达。 */
+/** 知识图谱：解析 → 图模型 → 布局 → 绘制四段分离，交互与绘制解耦。 */
 export default function GraphView() {
   const navigate = useNavigate();
   const progress = useProgressStore();
   const { visitedCases } = progress;
   const [chapterFilter, setChapterFilter] = useState("all");
   const [showCases, setShowCases] = useState(true);
+  const [layout, setLayout] = useState<GraphLayoutKind>("force");
   const [selectedLevelId, setSelectedLevelId] = useState<string | null>(null);
 
   const selectedLevel = selectedLevelId ? findLevel(selectedLevelId) ?? null : null;
   const selectedProgress = selectedLevel ? deriveLevelProgress(selectedLevel, progress) : null;
 
-  const nodes = useMemo<GraphNode[]>(() => {
-    const items: GraphNode[] = [];
-    const chapters = activeChapters.filter(
-      (chapter) => chapterFilter === "all" || chapter.id === chapterFilter,
-    );
-    const chapterIds = new Set(chapters.map((chapter) => chapter.id));
-
-    chapters.forEach((chapter) => {
-      items.push({
-        id: `chapter:${chapter.id}`,
-        name: chapter.title,
-        kind: "chapter",
-        category: 0,
-        symbolSize: 42,
-        chapterId: chapter.id,
-      });
-    });
-
-    const levels = learningLevels.filter(
-      (level) => chapterFilter === "all" || level.cases.some((item) => chapterIds.has(item.chapterId)),
-    );
-    const levelIds = new Set(levels.map((level) => level.id));
-
-    labs
-      .filter((lab) => chapterFilter === "all" || LAB_CHAPTER[lab.id] === chapterFilter)
-      .forEach((lab) => {
-        items.push({
-          id: `lab:${lab.id}`,
-          name: lab.title,
-          kind: "lab",
-          category: 3,
-          symbolSize: 26,
-          chapterId: LAB_CHAPTER[lab.id],
-          labId: lab.id,
-          itemStyle: { color: "#ea580c" },
-        });
-      });
-
-    levels.forEach((level) => {
+  const source = useMemo<GraphSource>(() => ({
+    chapters: activeChapters.map((chapter) => ({ id: chapter.id, title: chapter.title })),
+    levels: learningLevels.map((level) => {
       const derived = deriveLevelProgress(level, progress);
-      items.push({
-        id: `level:${level.id}`,
-        name: level.title,
-        kind: "level",
-        category: 1,
-        symbolSize: derived.complete ? 34 : 30,
-        levelId: level.id,
-        itemStyle: { color: derived.complete ? "#16a34a" : WORLD_COLOR[level.worldId] ?? "#64748b" },
-      });
-    });
-
-    if (showCases) {
-      const seen = new Set<string>();
-      levels.forEach((level) => {
-        level.cases
-          .filter((item) => chapterFilter === "all" || chapterIds.has(item.chapterId))
-          .forEach((item) => {
-            const id = `case:${item.caseId}`;
-            if (seen.has(id)) return;
-            seen.add(id);
-            items.push({
-              id,
-              name: item.label ?? item.caseId,
-              kind: "case",
-              category: 2,
-              symbolSize: visitedCases.includes(item.caseId) ? 16 : 12,
-              chapterId: item.chapterId,
-              levelId: level.id,
-              itemStyle: {
-                color: visitedCases.includes(item.caseId) ? "#16a34a" : "#94a3b8",
-              },
-            });
-          });
-      });
-    }
-
-    return items.filter((node) => node.kind !== "level" || levelIds.has(node.levelId ?? ""));
-  }, [chapterFilter, showCases, progress, visitedCases]);
-
-  const edges = useMemo(() => {
-    const items: { source: string; target: string; lineStyle?: { color: string; width: number } }[] = [];
-    const nodeIds = new Set(nodes.map((node) => node.id));
-
-    learningLevels.forEach((level) => {
-      const levelNodeId = `level:${level.id}`;
-      if (!nodeIds.has(levelNodeId)) return;
-      level.cases.forEach((item) => {
-        const caseNodeId = `case:${item.caseId}`;
-        const chapterNodeId = `chapter:${item.chapterId}`;
-        if (nodeIds.has(caseNodeId)) {
-          items.push({
-            source: levelNodeId,
-            target: caseNodeId,
-            lineStyle: { color: WORLD_COLOR[level.worldId] ?? "#94a3b8", width: 1 },
-          });
-          if (nodeIds.has(chapterNodeId)) {
-            items.push({ source: chapterNodeId, target: caseNodeId, lineStyle: { color: "#cbd5e1", width: 0.6 } });
-          }
-        }
-      });
-      level.prerequisites.forEach((prerequisite) => {
-        const sourceId = `level:${prerequisite}`;
-        if (nodeIds.has(sourceId)) {
-          items.push({
-            source: sourceId,
-            target: levelNodeId,
-            lineStyle: { color: "#fb923c", width: 1.2 },
-          });
-        }
-      });
-    });
-
-    // 关卡与章节的包含关系，帮助理解章节覆盖面
-    learningLevels.forEach((level) => {
-      const levelNodeId = `level:${level.id}`;
-      if (!nodeIds.has(levelNodeId)) return;
-      const chapters = Array.from(new Set(level.cases.map((item) => item.chapterId)));
-      chapters.forEach((chapterId) => {
-        const chapterNodeId = `chapter:${chapterId}`;
-        if (nodeIds.has(chapterNodeId)) {
-          items.push({ source: chapterNodeId, target: levelNodeId, lineStyle: { color: "#e2e8f0", width: 0.5 } });
-        }
-      });
-    });
-
-    // 实验档案与章节、案例的连线：实验是章节内容的真实数据来源
-    labs.forEach((lab) => {
-      const labNodeId = `lab:${lab.id}`;
-      if (!nodeIds.has(labNodeId)) return;
-      const chapterId = LAB_CHAPTER[lab.id];
-      if (chapterId && nodeIds.has(`chapter:${chapterId}`)) {
-        items.push({
-          source: `chapter:${chapterId}`,
-          target: labNodeId,
-          lineStyle: { color: "#fdba74", width: 1.2 },
-        });
-      }
-      const caseIds = new Set(lab.sections.flatMap((section) => section.caseIds ?? []));
-      caseIds.forEach((caseId) => {
-        const caseNodeId = `case:${caseId}`;
-        if (nodeIds.has(caseNodeId)) {
-          items.push({ source: labNodeId, target: caseNodeId, lineStyle: { color: "#fdba74", width: 0.9 } });
-        }
-      });
-    });
-
-    return items;
-  }, [nodes]);
-
-  const option = useMemo<EChartsOption>(
-    () => ({
-      tooltip: {
-        formatter: (params: unknown) => {
-          const data = (params as { data?: GraphNode }).data;
-          if (!data) return "";
-          if (data.kind === "case") return `案例：${data.name}<br/>点击跳转到对应实验`;
-          if (data.kind === "lab") return `上机实验：${data.name}<br/>点击查看实验档案`;
-          if (data.kind === "level") return `关卡：${data.name}<br/>点击查看关卡信息`;
-          return `章节：${data.name}`;
-        },
-      },
-      legend: {
-        top: 0,
-        data: learningWorlds.map((world) => world.title),
-      },
-      series: [
-        {
-          type: "graph",
-          layout: "force",
-          roam: true,
-          draggable: true,
-          top: 28,
-          force: { repulsion: 220, edgeLength: [50, 120], gravity: 0.08 },
-          label: { show: true, fontSize: 10, position: "right" },
-          edgeSymbol: ["none", "arrow"],
-          edgeSymbolSize: 5,
-          categories: [
-            { name: "章节" },
-            { name: "关卡" },
-            { name: "案例" },
-            { name: "实验" },
-          ],
-          data: nodes.map((node) => ({
-            ...node,
-            label: { show: node.kind !== "case" || showCases },
-          })),
-          links: edges,
-          lineStyle: { opacity: 0.6, curveness: 0.08 },
-          emphasis: { focus: "adjacency", lineStyle: { width: 2 } },
-        },
-      ],
+      return {
+        id: level.id,
+        title: level.title,
+        worldId: level.worldId,
+        complete: derived.complete,
+        prerequisites: level.prerequisites,
+        cases: level.cases.map((item) => ({
+          caseId: item.caseId,
+          label: item.label,
+          chapterId: item.chapterId,
+        })),
+      };
     }),
-    [nodes, edges, showCases],
+    labs: labs.map((lab) => ({
+      id: lab.id,
+      title: lab.title,
+      chapterId: LAB_CHAPTER[lab.id] ?? "",
+      caseIds: Array.from(new Set(lab.sections.flatMap((section) => section.caseIds ?? []))),
+    })),
+    visitedCases,
+  }), [progress, visitedCases]);
+
+  const model = useMemo(
+    () => buildGraphModel(source, { chapterFilter, showCases, caseBudget: CASE_BUDGET }),
+    [source, chapterFilter, showCases],
   );
 
-  const activateNode = useCallback((data: GraphNode) => {
-    if (data.kind === "case" && data.chapterId) {
-      navigate(`/chapters/${data.chapterId}/case/${data.id.replace(/^case:/, "")}`);
-    } else if (data.kind === "lab" && data.labId) {
-      navigate(`/labs/${data.labId}`);
-    } else if (data.kind === "level" && data.levelId) {
-      setSelectedLevelId(data.levelId);
-    } else if (data.kind === "chapter" && data.chapterId) {
-      setChapterFilter(data.chapterId);
-    }
+  // 节点数超阈值时自动换确定性布局并关闭动画，避免力导向在大图上来回抖动
+  const effectiveLayout: GraphLayoutKind = model.stats.degraded ? "layered" : layout;
+
+  const option = useMemo(
+    () => buildGraphOption(model, { layout: effectiveLayout, showCases }),
+    [model, effectiveLayout, showCases],
+  );
+
+  const activateNode = useCallback((node: GraphNode) => {
+    const action = resolveGraphAction(node);
+    if (!action) return;
+    if (action.kind === "navigate") navigate(action.path);
+    else if (action.kind === "filter") setChapterFilter(action.chapterId);
+    else setSelectedLevelId(action.levelId);
   }, [navigate]);
 
   const onEvents = useMemo(
     () => ({
       click: (params: unknown) => {
-        const data = (params as { data?: GraphNode }).data;
-        if (data) activateNode(data);
+        const id = (params as { data?: { id?: string } }).data?.id;
+        const node = id ? model.nodes.find((item) => item.id === id) : undefined;
+        if (node) activateNode(node);
       },
     }),
-    [activateNode],
+    [model, activateNode],
   );
 
   const pathCaseIds = new Set(learningLevels.flatMap((level) => level.cases.map((item) => item.caseId)));
@@ -309,11 +141,23 @@ export default function GraphView() {
           />
           显示案例节点
         </label>
+        <label className="text-xs text-slate-500 dark:text-slate-400">
+          布局
+          <select
+            value={effectiveLayout}
+            onChange={(event) => setLayout(event.target.value as GraphLayoutKind)}
+            className="ml-2 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs dark:border-slate-700 dark:bg-slate-800"
+          >
+            <option value="force">力导向</option>
+            <option value="layered">确定性分层</option>
+          </select>
+        </label>
         <button
           type="button"
           onClick={() => {
             setChapterFilter("all");
             setShowCases(true);
+            setLayout("force");
             setSelectedLevelId(null);
           }}
           className="rounded-lg border border-slate-200 px-3 py-1 text-xs text-slate-500 transition-colors hover:border-brand-300 dark:border-slate-700 dark:text-slate-300"
@@ -329,7 +173,17 @@ export default function GraphView() {
         <span className="badge bg-emerald-50 text-emerald-600 dark:bg-emerald-900/30 dark:text-emerald-300">
           探索完成 {explorationLevels} 关
         </span>
+        <span className="badge bg-amber-50 text-amber-600 dark:bg-amber-900/30 dark:text-amber-300" data-testid="graph-node-budget">
+          节点 {model.stats.total}（案例 {model.stats.case} · 折叠 {model.stats.foldedCases}）
+        </span>
       </div>
+
+      {(model.stats.foldedCases > 0 || model.stats.degraded) && (
+        <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-800 dark:border-amber-900/60 dark:bg-amber-900/20 dark:text-amber-200">
+          {model.stats.foldedCases > 0 && `为控制渲染规模，已折叠 ${model.stats.foldedCases} 个案例节点（预算 ${CASE_BUDGET}）；用章节筛选或关闭案例节点可查看其余内容。`}
+          {model.stats.degraded && " 当前节点数超过阈值，已自动切换到确定性分层布局并关闭动画。"}
+        </p>
+      )}
 
       <div className="section-card p-2">
         <ThemedChart
@@ -340,24 +194,22 @@ export default function GraphView() {
         />
         <details className="mx-2 mb-2 rounded-lg border border-slate-200 text-xs dark:border-slate-700">
           <summary className="cursor-pointer px-3 py-2 font-medium text-slate-600 dark:text-slate-300">
-            使用文本列表浏览图谱（{nodes.length} 个节点）
+            使用文本列表浏览图谱（{model.nodes.length} 个节点）
           </summary>
           <p className="px-3 pb-2 leading-relaxed text-slate-500 dark:text-slate-400">
             章节节点用于筛选；关卡节点展开关联案例；案例与实验节点直接进入对应页面。
           </p>
           <ul className="grid max-h-80 gap-2 overflow-y-auto p-3 pt-0 sm:grid-cols-2 lg:grid-cols-3">
-            {nodes.map((node) => (
+            {model.nodes.map((node) => (
               <li key={node.id}>
                 <button
                   type="button"
                   onClick={() => activateNode(node)}
                   className="w-full rounded-lg border border-slate-200 px-3 py-2 text-left text-slate-600 hover:border-brand-300 dark:border-slate-700 dark:text-slate-300"
                 >
-                  <span className="mr-2 text-slate-400">
-                    {{ chapter: "章节", level: "关卡", case: "案例", lab: "实验" }[node.kind]}
-                  </span>
+                  <span className="mr-2 text-slate-400">{graphKindText(node.kind)}</span>
                   {node.name}
-                  {node.kind === "case" && visitedCases.includes(node.id.replace(/^case:/, "")) && (
+                  {node.kind === "case" && node.visited && (
                     <span className="ml-2 text-emerald-600 dark:text-emerald-400">已浏览</span>
                   )}
                 </button>

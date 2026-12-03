@@ -6,6 +6,7 @@ import Formula from "../../viz/Formula";
 import StepPlayer, { type StepPlayerStep } from "../../viz/StepPlayer";
 import CaseFrame from "../CaseFrame";
 import { numberValue, useCaseValues } from "../params";
+import { projectWithExtrinsics } from "./geom/pose";
 
 interface Vec3 {
   x: number;
@@ -188,28 +189,26 @@ function drawPixelPlane(canvas: HTMLCanvasElement, points: ProjectedPoint[], act
 }
 
 function projectPoint(world: WorldPoint, rotation: number[][], translation: Vec3, fx: number, fy: number): ProjectedPoint {
-  const camera = {
-    x: rotation[0][0] * world.x + rotation[0][1] * world.y + rotation[0][2] * world.z + translation.x,
-    y: rotation[1][0] * world.x + rotation[1][1] * world.y + rotation[1][2] * world.z + translation.y,
-    z: rotation[2][0] * world.x + rotation[2][1] * world.y + rotation[2][2] * world.z + translation.z,
-  };
-  const normalized = { x: camera.x / camera.z, y: camera.y / camera.z };
-  const homogeneous = {
-    x: fx * camera.x + CX * camera.z,
-    y: fy * camera.y + CY * camera.z,
-    z: camera.z,
-  };
-  const u = homogeneous.x / homogeneous.z;
-  const v = homogeneous.y / homogeneous.z;
+  const result = projectWithExtrinsics(
+    [world.x, world.y, world.z],
+    rotation,
+    [translation.x, translation.y, translation.z],
+    { fx, fy, cx: CX, cy: CY, width: IMAGE_WIDTH, height: IMAGE_HEIGHT },
+  );
+  const [cameraX, cameraY, cameraZ] = result.camera;
   return {
     id: world.id,
     world: { x: world.x, y: world.y, z: world.z },
-    camera,
-    normalized,
-    homogeneous,
-    u,
-    v,
-    inside: camera.z > 0 && u >= 0 && u <= IMAGE_WIDTH && v >= 0 && v <= IMAGE_HEIGHT,
+    camera: { x: cameraX, y: cameraY, z: cameraZ },
+    normalized: { x: result.normalized[0], y: result.normalized[1] },
+    homogeneous: {
+      x: fx * cameraX + CX * cameraZ,
+      y: fy * cameraY + CY * cameraZ,
+      z: cameraZ,
+    },
+    u: result.u,
+    v: result.v,
+    inside: result.valid && result.u >= 0 && result.u <= IMAGE_WIDTH && result.v >= 0 && result.v <= IMAGE_HEIGHT,
   };
 }
 

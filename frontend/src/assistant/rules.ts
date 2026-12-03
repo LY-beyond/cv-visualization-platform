@@ -8,10 +8,33 @@ import type { AssistantContext } from "./context";
 
 export type DiagnosisLevel = "info" | "warn" | "error";
 
+/**
+ * 结构化诊断契约（借鉴 visual-systems-copilot 的「契约 → 多视图渲染」与
+ * 「Why? 证据解释」交互，由本地规则生成，不依赖任何模型）：
+ * 同一份 Diagnosis 可渲染为列表、摘要计数与可复制文本三种视图。
+ */
 export interface Diagnosis {
   level: DiagnosisLevel;
   title: string;
   detail: string;
+  /** 依据：本结论引用的参数 / 指标事实（可复算，非模型自述）。 */
+  evidence?: string[];
+  /** 建议的下一步动作（可选）。 */
+  suggestion?: string;
+}
+
+/** 诊断的多视图渲染契约：摘要计数 + 带依据的条目列表。 */
+export interface DiagnosisReport {
+  /** 来源恒为本地规则，渲染方必须显式标注，不得伪装成模型输出。 */
+  source: "local-rules";
+  summary: { level: DiagnosisLevel; count: number }[];
+  items: {
+    level: DiagnosisLevel;
+    title: string;
+    detail: string;
+    evidence: string[];
+    suggestion: string | null;
+  }[];
 }
 
 export type AssistantAction = "explain" | "analyze" | "diagnose" | "script";
@@ -53,6 +76,8 @@ function genericRules(ctx: AssistantContext): Diagnosis[] {
       level: "error",
       title: "当前没有可视化结果",
       detail: "案例尚未返回图片或图表。请确认后端案例已实现，并检查输入图片与参数范围后重新计算。",
+      evidence: ["images=0", "charts=0"],
+      suggestion: "检查后端案例实现与输入参数后重新计算。",
     });
   }
   if (ctx.steps.length === 0) {
@@ -60,12 +85,14 @@ function genericRules(ctx: AssistantContext): Diagnosis[] {
       level: "warn",
       title: "缺少步骤信息",
       detail: "该案例未返回中间步骤，无法回放计算过程；可先观察输入与最终输出。",
+      evidence: ["steps=0"],
     });
   } else if (ctx.steps.length === 1) {
     items.push({
       level: "info",
       title: "步骤较少",
       detail: "只返回了 1 个步骤，说明流程被合并或提前结束；可检查参数是否使算法一次性完成。",
+      evidence: ["steps=1"],
     });
   }
   if (Object.keys(ctx.metrics).length === 0) {
@@ -73,6 +100,7 @@ function genericRules(ctx: AssistantContext): Diagnosis[] {
       level: "info",
       title: "没有量化指标",
       detail: "该案例以视觉结果为主，建议结合步骤说明定性判断。",
+      evidence: ["metrics=0"],
     });
   }
   return items;
@@ -95,6 +123,8 @@ function caseRules(ctx: AssistantContext): Diagnosis[] {
         level: "warn",
         title: "置信度阈值偏低",
         detail: `当前 conf=${conf.toFixed(2)}，低分候选框会被保留，容易出现背景误检；建议提升到 0.5 左右再对比。`,
+        evidence: [`conf=${conf.toFixed(2)}`],
+        suggestion: "把 conf 提升到 0.5 附近，对比背景误检数量变化。",
       });
     }
     if (conf !== null && conf > 0.85) {
@@ -102,6 +132,8 @@ function caseRules(ctx: AssistantContext): Diagnosis[] {
         level: "warn",
         title: "置信度阈值偏高",
         detail: `当前 conf=${conf.toFixed(2)}，部分真实目标（如得分 0.84 的三角形）会被过滤掉，注意漏检。`,
+        evidence: [`conf=${conf.toFixed(2)}`],
+        suggestion: "降低 conf，或核对被过滤目标的实际得分。",
       });
     }
     if (iou !== null && iou > 0.65) {
@@ -109,6 +141,8 @@ function caseRules(ctx: AssistantContext): Diagnosis[] {
         level: "warn",
         title: "NMS 抑制不足",
         detail: `当前 IoU 阈值 ${iou.toFixed(2)} 偏大，同类重叠框难以被抑制，结果中可能残留重复框。`,
+        evidence: [`iou=${iou.toFixed(2)}`],
+        suggestion: "调低 IoU 阈值，观察重复框是否被抑制。",
       });
     }
     if (iou !== null && iou < 0.25) {
@@ -116,6 +150,7 @@ function caseRules(ctx: AssistantContext): Diagnosis[] {
         level: "info",
         title: "NMS 抑制较强",
         detail: `当前 IoU 阈值 ${iou.toFixed(2)} 偏小，相邻目标可能被误删，建议观察密集区域。`,
+        evidence: [`iou=${iou.toFixed(2)}`],
       });
     }
     if (kept !== null && kept === 1 && filtered !== null && filtered > 2) {
@@ -123,6 +158,7 @@ function caseRules(ctx: AssistantContext): Diagnosis[] {
         level: "info",
         title: "最终只保留 1 个框",
         detail: `过滤后仍有 ${filtered} 个候选框，但 NMS 只保留 1 个，说明多数候选框高度重叠。`,
+        evidence: [`最终保留=${kept}`, `置信度过滤后=${filtered}`],
       });
     }
     if (suppressed !== null && suppressed > 0) {
@@ -130,6 +166,7 @@ function caseRules(ctx: AssistantContext): Diagnosis[] {
         level: "info",
         title: "存在被抑制的重复框",
         detail: `本次共抑制 ${suppressed} 个重复框，可与灰色细框对照，理解 NMS 的作用。`,
+        evidence: [`被 NMS 抑制=${suppressed}`],
       });
     }
   }
@@ -145,6 +182,8 @@ function caseRules(ctx: AssistantContext): Diagnosis[] {
         level: "warn",
         title: "簇数偏大导致碎片化",
         detail: `当前 K=${k}，颜色相近的区域会被拆成多个簇，分割结果容易碎片化；建议先取 2~6 观察主体结构。`,
+        evidence: [`k=${k}`],
+        suggestion: "先把 K 降到 2~6，观察主体结构是否完整。",
       });
     }
     if (maxIter !== null && maxIter < 5) {
@@ -152,6 +191,8 @@ function caseRules(ctx: AssistantContext): Diagnosis[] {
         level: "warn",
         title: "迭代轮数不足",
         detail: `当前最大迭代 ${maxIter} 轮，聚类可能尚未收敛；可提高轮数并观察 SSE 曲线是否走平。`,
+        evidence: [`max_iter=${maxIter}`],
+        suggestion: "增大 max_iter 并观察 SSE 曲线是否走平。",
       });
     }
     if (used !== null && maxIter !== null && used < maxIter) {
@@ -159,6 +200,7 @@ function caseRules(ctx: AssistantContext): Diagnosis[] {
         level: "info",
         title: "提前收敛",
         detail: `第 ${used} 轮簇心位移已小于 0.5，聚类提前结束，说明当前 K 下结构较稳定。`,
+        evidence: [`实际迭代=${used}`, `max_iter=${maxIter}`],
       });
     }
     if (foreground !== null && foreground < 5) {
@@ -166,6 +208,7 @@ function caseRules(ctx: AssistantContext): Diagnosis[] {
         level: "info",
         title: "前景占比偏低",
         detail: `前景像素仅占 ${foreground.toFixed(1)}%，可能是背景颜色被选为前景簇，可换个输入图或调整 K。`,
+        evidence: [`前景像素占比=${foreground.toFixed(1)}%`],
       });
     }
   }
@@ -182,18 +225,22 @@ function caseRules(ctx: AssistantContext): Diagnosis[] {
           level: "error",
           title: "双阈值顺序异常",
           detail: `低阈值 ${low} 不小于高阈值 ${high}，后端已自动交换，建议手动设置低阈值小于高阈值。`,
+          evidence: [`low=${low}`, `high=${high}`],
+          suggestion: "手动设置 low < high 后重新计算。",
         });
       } else if (high / Math.max(low, 1) > 4) {
         items.push({
           level: "warn",
           title: "双阈值比例过大",
           detail: `高/低阈值为 ${high}/${low}，弱边缘连接条件苛刻，边缘容易断裂。`,
+          evidence: [`low=${low}`, `high=${high}`, `高低比=${(high / Math.max(low, 1)).toFixed(1)}`],
         });
       } else if (high / Math.max(low, 1) < 2) {
         items.push({
           level: "warn",
           title: "双阈值过于接近",
           detail: `高/低阈值为 ${high}/${low}，弱边缘几乎全部保留，纹理噪声会增多。`,
+          evidence: [`low=${low}`, `high=${high}`, `高低比=${(high / Math.max(low, 1)).toFixed(1)}`],
         });
       }
     }
@@ -202,6 +249,8 @@ function caseRules(ctx: AssistantContext): Diagnosis[] {
         level: "warn",
         title: "高斯平滑过强",
         detail: `当前 σ=${sigma.toFixed(1)}，细节会被明显抹平；可降到 1.0~1.5 对比。`,
+        evidence: [`sigma=${sigma.toFixed(1)}`],
+        suggestion: "把 σ 降到 1.0~1.5 对比细节保留情况。",
       });
     }
     if (ratio !== null) {
@@ -210,12 +259,14 @@ function caseRules(ctx: AssistantContext): Diagnosis[] {
           level: "warn",
           title: "边缘像素过多",
           detail: `边缘占比 ${ratio.toFixed(2)}%，很可能把纹理噪声也判为边缘。`,
+          evidence: [`边缘占比=${ratio.toFixed(2)}%`],
         });
       } else if (ratio < 0.5) {
         items.push({
           level: "info",
           title: "边缘像素很少",
           detail: `边缘占比仅 ${ratio.toFixed(2)}%，可适当降低低阈值补充弱边缘。`,
+          evidence: [`边缘占比=${ratio.toFixed(2)}%`],
         });
       }
     }
@@ -230,6 +281,7 @@ function caseRules(ctx: AssistantContext): Diagnosis[] {
         level: "info",
         title: "固定阈值与 Otsu 对比",
         detail: `固定阈值 ${threshold}，Otsu 自动阈值 ${otsu}，相差 ${gap.toFixed(0)} 个灰度级；差距越大，两种结果差异越明显。`,
+        evidence: [`threshold=${threshold}`, `Otsu 阈值=${otsu}`, `差值=${gap.toFixed(0)}`],
       });
     }
     if (threshold !== null && (threshold < 30 || threshold > 225)) {
@@ -237,6 +289,7 @@ function caseRules(ctx: AssistantContext): Diagnosis[] {
         level: "warn",
         title: "固定阈值位于灰度极值附近",
         detail: `当前 T=${threshold}，前景占比会接近 0% 或 100%，不利于观察结构。`,
+        evidence: [`threshold=${threshold}`],
       });
     }
   }
@@ -249,6 +302,8 @@ function caseRules(ctx: AssistantContext): Diagnosis[] {
         level: "warn",
         title: "最佳模型准确率偏低",
         detail: `当前最佳准确率 ${best[1].toFixed(1)}%，可检查训练轮数、数据集划分与特征表示。`,
+        evidence: [`${best[0]}=${best[1].toFixed(1)}`],
+        suggestion: "检查训练轮数、数据集划分与特征表示后重新训练。",
       });
     }
     if (best && best[1] >= 90) {
@@ -256,6 +311,7 @@ function caseRules(ctx: AssistantContext): Diagnosis[] {
         level: "info",
         title: "模型表现良好",
         detail: `最佳准确率 ${best[1].toFixed(1)}%，可进一步比较参数量与推理开销，而不是只看精度。`,
+        evidence: [`${best[0]}=${best[1].toFixed(1)}`],
       });
     }
     if (count !== null && count < 2) {
@@ -263,6 +319,8 @@ function caseRules(ctx: AssistantContext): Diagnosis[] {
         level: "info",
         title: "对比模型不足",
         detail: "当前只有 1 个模型的结果，建议在分类章训练 LeNet-5 或 SVM 后再对比。",
+        evidence: [`对比模型数=${count}`],
+        suggestion: "在分类章训练 LeNet-5 或 SVM 后再回到本案例对比。",
       });
     }
   }
@@ -274,6 +332,7 @@ function caseRules(ctx: AssistantContext): Diagnosis[] {
         level: "warn",
         title: "存在召回最低类别",
         detail: `召回最低的是 ${weakest}，结合错误样例查看是否被相邻类别系统性混淆。`,
+        evidence: [`召回最低类别=${weakest}`],
       });
     }
   }
@@ -286,6 +345,7 @@ function caseRules(ctx: AssistantContext): Diagnosis[] {
         level: "info",
         title: "PCA 只做线性投影",
         detail: "PCA 保留方差最大方向，类别重叠较常见；切换到 t-SNE 更易观察局部簇结构。",
+        evidence: [`method=${method}`],
       });
     }
     if (source === "示例分布") {
@@ -293,6 +353,7 @@ function caseRules(ctx: AssistantContext): Diagnosis[] {
         level: "info",
         title: "当前为示例分布",
         detail: "本地没有可用样本特征，展示的是合成分布；训练后会自动切换为真实特征。",
+        evidence: [`数据来源=${source}`],
       });
     }
   }
@@ -304,6 +365,7 @@ function caseRules(ctx: AssistantContext): Diagnosis[] {
         level: "warn",
         title: "误差阈值过小",
         detail: `当前阈值 ${threshold.toFixed(1)}，内点数量可能不足，单应矩阵估计不稳定。`,
+        evidence: [`threshold=${threshold.toFixed(1)}`],
       });
     }
     if (threshold !== null && threshold > 12) {
@@ -311,6 +373,7 @@ function caseRules(ctx: AssistantContext): Diagnosis[] {
         level: "warn",
         title: "误差阈值过大",
         detail: `当前阈值 ${threshold.toFixed(1)}，误匹配可能被当作内点，拼接会出现错位。`,
+        evidence: [`threshold=${threshold.toFixed(1)}`],
       });
     }
   }
@@ -322,6 +385,8 @@ function caseRules(ctx: AssistantContext): Diagnosis[] {
         level: "info",
         title: "匹配数量较多",
         detail: `当前上限 ${maxMatches}，连线过密会掩盖误匹配；建议先看 30~50 条再逐步增加。`,
+        evidence: [`max_matches=${maxMatches}`],
+        suggestion: "先把上限调到 30~50，观察明显误匹配后再逐步增加。",
       });
     }
   }
@@ -333,6 +398,7 @@ function caseRules(ctx: AssistantContext): Diagnosis[] {
         level: "warn",
         title: "NMS 阈值偏大",
         detail: `当前 IoU 阈值 ${iou.toFixed(2)}，重叠框不易被抑制，最终保留框会偏多。`,
+        evidence: [`iou_threshold=${iou.toFixed(2)}`],
       });
     }
     if (iou !== null && iou < 0.2) {
@@ -340,6 +406,7 @@ function caseRules(ctx: AssistantContext): Diagnosis[] {
         level: "info",
         title: "NMS 阈值偏小",
         detail: `当前 IoU 阈值 ${iou.toFixed(2)}，相邻目标可能被误抑制。`,
+        evidence: [`iou_threshold=${iou.toFixed(2)}`],
       });
     }
   }
@@ -366,6 +433,11 @@ function caseRules(ctx: AssistantContext): Diagnosis[] {
           iou >= 0.5
             ? "重叠程度较高，若属于同类目标，NMS 通常会抑制其中一个。"
             : "重叠程度较低，两个框可以同时保留。",
+        evidence: [
+          `框1=(${x1},${y1},${w1}×${h1})`,
+          `框2=(${x2},${y2},${w2}×${h2})`,
+          `交集=${intersection.toFixed(0)} 并集=${union.toFixed(0)}`,
+        ],
       });
     }
   }
@@ -376,6 +448,25 @@ function caseRules(ctx: AssistantContext): Diagnosis[] {
 /** 综合诊断：通用规则在前，专属规则在后。 */
 export function diagnose(ctx: AssistantContext): Diagnosis[] {
   return [...genericRules(ctx), ...caseRules(ctx)];
+}
+
+/**
+ * 诊断的结构化报告视图：同一份契约渲染为「摘要计数 + 带依据条目」。
+ * 摘要按 error → warn → info 排序并省略零计数；依据与建议由本地规则给出，
+ * 全部数值可在参数与指标中复算，不引入模型自述的置信度。
+ */
+export function diagnoseReport(ctx: AssistantContext): DiagnosisReport {
+  const items = diagnose(ctx).map((item) => ({
+    level: item.level,
+    title: item.title,
+    detail: item.detail,
+    evidence: item.evidence ?? [],
+    suggestion: item.suggestion ?? null,
+  }));
+  const summary = (["error", "warn", "info"] as DiagnosisLevel[])
+    .map((level) => ({ level, count: items.filter((item) => item.level === level).length }))
+    .filter((entry) => entry.count > 0);
+  return { source: "local-rules", summary, items };
 }
 
 function formatParams(ctx: AssistantContext): string {

@@ -54,6 +54,9 @@ const OpticalFlowLab = lazy(() => import("./frontend/OpticalFlowLab"));
 const FeatureLab = lazy(() => import("./frontend/FeatureLab"));
 const ClassicVisionLab = lazy(() => import("./frontend/ClassicVisionLab"));
 const StereoLab = lazy(() => import("./frontend/StereoLab"));
+const FrequencyLab = lazy(() => import("./frontend/FrequencyLab"));
+const PhashLab = lazy(() => import("./frontend/hash/PhashLab"));
+const LiveDetectLab = lazy(() => import("./frontend/live/LiveDetectLab"));
 
 export type CaseComponent = ComponentType<{ meta: CaseMeta }>;
 
@@ -91,6 +94,9 @@ const registry: Record<string, CaseComponent> = {
   stitch_preview: FeatureLab,
   hough_transform: ClassicVisionLab,
   morphology_ops: ClassicVisionLab,
+  frequency_lab: FrequencyLab,
+  perceptual_hash: PhashLab,
+  realtime_detect: LiveDetectLab,
   block_matching: StereoLab,
   box_format: BoxFormatDemo,
   iou_calc: IouCalculator,

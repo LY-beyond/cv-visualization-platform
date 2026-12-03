@@ -6,6 +6,7 @@ import Formula from "../../viz/Formula";
 import StepPlayer, { type StepPlayerStep } from "../../viz/StepPlayer";
 import CaseFrame from "../CaseFrame";
 import { numberValue, useCaseValues } from "../params";
+import { projectCameraPoint, sensorHalfExtent } from "./geom/pose";
 
 type ViewMode = "side" | "top";
 
@@ -284,7 +285,7 @@ function drawImagePlane(
   const height = canvas.height;
   const center = { x: width / 2, y: height / 2 + 8 };
   const scale = 1.25;
-  const halfWidth = focal * Math.tan((fov * Math.PI) / 360);
+  const halfWidth = sensorHalfExtent(focal, fov);
   const halfHeight = halfWidth * 0.75;
   const screen = (u: number, v: number) => ({ x: center.x + u * scale, y: center.y - v * scale });
 
@@ -403,12 +404,14 @@ export default function CameraModelLab({ meta }: { meta: CaseMeta }) {
     () => VERTICES.map(({ zOffset, ...point }) => ({ ...point, z: depth + zOffset })),
     [depth],
   );
-  const sensorHalfWidth = focal * Math.tan((fov * Math.PI) / 360);
+  const sensorHalfWidth = sensorHalfExtent(focal, fov);
   const sensorHalfHeight = sensorHalfWidth * 0.75;
   const projected = useMemo<ProjectedPoint[]>(
     () => points.map((point) => {
-      const u = (focal * point.x) / point.z;
-      const v = (focal * point.y) / point.z;
+      const { u, v } = projectCameraPoint(
+        { fx: focal, fy: focal, cx: 0, cy: 0, width: 0, height: 0 },
+        [point.x, point.y, point.z],
+      );
       return {
         ...point,
         u,

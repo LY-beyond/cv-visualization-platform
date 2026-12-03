@@ -14,8 +14,10 @@ import { drawSyntheticImage, imageToGrayscale, loadImageFile } from "./shared/im
 import { canny } from "./edge/edgeAlgorithms";
 import {
   applyMorphology,
+  artifactSummary,
   binaryFromGray,
   houghLines,
+  runClassicPipeline,
   structuringElement,
   type MorphOp,
   type StructShape,
@@ -187,6 +189,14 @@ export default function ClassicVisionLab({ meta }: { meta: CaseMeta }) {
   const morph = useMemo(() => (
     binary ? applyMorphology(binary, WORK_W, WORK_H, morphOp, element, iterations) : null
   ), [binary, morphOp, element, iterations]);
+
+  const pipeline = useMemo(() => (
+    gray
+      ? runClassicPipeline(gray.data, WORK_W, WORK_H, {
+        sigma, lowRatio, highRatio, morphOp, element, iterations,
+      })
+      : null
+  ), [gray, sigma, lowRatio, highRatio, morphOp, element, iterations]);
 
   const drawBinary = (canvas: HTMLCanvasElement | null, data: Uint8Array | null) => {
     if (!canvas || !data) return;
@@ -483,6 +493,51 @@ export default function ClassicVisionLab({ meta }: { meta: CaseMeta }) {
             <p className="mt-2 text-[10px] leading-relaxed text-slate-400">
               本实验为浏览器内教学实现，和 OpenCV 的位运算细节与插值策略可能不同，指标只用于对比参数趋势。
             </p>
+          </LabPanel>
+
+          <LabPanel
+            title="可解释流水线"
+            hint="每一步声明输入/输出类型，链式校验通过后才执行；类型不匹配会立即停止并提示。"
+          >
+            {pipeline ? (
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-1 text-[10px]">
+                  <span className="rounded-md bg-slate-100 px-2 py-1 font-mono text-slate-600 dark:bg-slate-800 dark:text-slate-300">image 输入</span>
+                  {pipeline.stages.map((stage) => (
+                    <span key={stage.step.id} className="flex items-center gap-1">
+                      <span className="text-slate-400">→</span>
+                      <span className="rounded-md bg-brand-50 px-2 py-1 font-mono text-brand-700 dark:bg-brand-900/30 dark:text-brand-300">
+                        {stage.artifact.label} · {stage.artifact.kind}
+                      </span>
+                    </span>
+                  ))}
+                </div>
+                <ol className="space-y-1.5">
+                  {pipeline.stages.map((stage, index) => (
+                    <li key={stage.step.id} className="rounded-lg bg-slate-50 px-2 py-1.5 dark:bg-slate-800/70">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                          {index + 1}. {stage.step.title}
+                        </p>
+                        <span className="font-mono text-[10px] text-slate-400">
+                          {stage.step.accepts.join("/")} → {stage.step.produces}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-[10px] leading-relaxed text-slate-400">
+                        {stage.step.note} · {artifactSummary(stage.artifact)}
+                      </p>
+                    </li>
+                  ))}
+                </ol>
+                {pipeline.errors.length > 0 ? (
+                  <p role="alert" className="text-[10px] text-rose-600">{pipeline.errors.join("；")}</p>
+                ) : (
+                  <p className="text-[10px] text-emerald-600 dark:text-emerald-400">类型校验通过：四步均为合法输入，未出现 image / binary 混用。</p>
+                )}
+              </div>
+            ) : (
+              <p className="text-[11px] text-slate-400">等待图像加载。</p>
+            )}
           </LabPanel>
         </div>
       </div>

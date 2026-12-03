@@ -8,6 +8,7 @@ import { createRunId } from "../../experiments/types";
 import ThemedChart from "../../viz/ThemedChart";
 import CaseFrame from "../CaseFrame";
 import { numberValue, useCaseValues } from "../params";
+import { TRAINING_PRESETS, curveFor, getPreset, laneComparison } from "./classification/trainingPresets";
 
 const BOW_STEPS = ["特征提取", "聚类造词典", "视觉词直方图", "分类决策", "流程总览"];
 const PATCHES = Array.from({ length: 12 }, (_, index) => ({
@@ -207,21 +208,18 @@ export function BowAnimation({ meta }: { meta: CaseMeta }) {
 
 const TOTAL_EPOCHS = 30;
 
-function curveFor(epoch: number) {
-  const points = Array.from({ length: epoch }, (_, index) => index + 1);
-  return {
-    epochs: points,
-    loss: points.map((value) => Number((1.9 * Math.exp(-0.13 * value) + 0.11).toFixed(3))),
-    train: points.map((value) => Number(((0.6 + 0.38 * (1 - Math.exp(-0.16 * value))) * 100).toFixed(1))),
-    val: points.map((value) =>
-      Number(((0.56 + 0.4 * (1 - Math.exp(-0.14 * value)) - 0.015 * Math.sin(value / 2)) * 100).toFixed(1)),
-    ),
-  };
-}
-
 export function TrainingCurveReplay({ meta }: { meta: CaseMeta }) {
   const [epoch, setEpoch] = useState(TOTAL_EPOCHS);
   const [playing, setPlaying] = useState(false);
+  const [presetAId, setPresetAId] = useState("standard");
+  const [presetBId, setPresetBId] = useState("large-lr");
+  const [laneCompare, setLaneCompare] = useState(false);
+
+  const presetA = getPreset(presetAId);
+  const presetB = getPreset(presetBId);
+  const curve = curveFor(Math.max(1, epoch), presetA.factor);
+  const laneB = curveFor(Math.max(1, epoch), presetB.factor);
+  const diff = laneComparison(curve, laneB);
 
   useEffect(() => {
     if (!playing) return;
@@ -237,7 +235,28 @@ export function TrainingCurveReplay({ meta }: { meta: CaseMeta }) {
     return () => window.clearInterval(timer);
   }, [playing]);
 
-  const curve = curveFor(Math.max(1, epoch));
+  interface LaneSeries {
+    name: string;
+    type: "line";
+    smooth: boolean;
+    symbol: string;
+    data: number[];
+    yAxisIndex?: number;
+    itemStyle: { color: string };
+    lineStyle?: { type: "dashed" };
+  }
+  const series: LaneSeries[] = [
+    { name: "A · 训练损失", type: "line", smooth: true, symbol: "none", data: curve.loss, itemStyle: { color: "#ef4444" } },
+    { name: "A · 训练准确率", type: "line", smooth: true, symbol: "none", yAxisIndex: 1, data: curve.train, itemStyle: { color: "#2563eb" } },
+    { name: "A · 验证准确率", type: "line", smooth: true, symbol: "none", yAxisIndex: 1, data: curve.val, itemStyle: { color: "#10b981" } },
+  ];
+  if (laneCompare) {
+    series.push(
+      { name: "B · 训练损失", type: "line", smooth: true, symbol: "none", data: laneB.loss, itemStyle: { color: "#f97316" }, lineStyle: { type: "dashed" } },
+      { name: "B · 训练准确率", type: "line", smooth: true, symbol: "none", yAxisIndex: 1, data: laneB.train, itemStyle: { color: "#7c3aed" }, lineStyle: { type: "dashed" } },
+      { name: "B · 验证准确率", type: "line", smooth: true, symbol: "none", yAxisIndex: 1, data: laneB.val, itemStyle: { color: "#0ea5e9" }, lineStyle: { type: "dashed" } },
+    );
+  }
   const option: EChartsOption = {
     tooltip: { trigger: "axis" },
     legend: { top: 0 },
@@ -247,39 +266,136 @@ export function TrainingCurveReplay({ meta }: { meta: CaseMeta }) {
       { type: "value", name: "Loss", scale: true },
       { type: "value", name: "Acc %", min: 50, max: 100 },
     ],
-    series: [
-      { name: "训练损失", type: "line", smooth: true, symbol: "none", data: curve.loss, itemStyle: { color: "#ef4444" } },
-      { name: "训练准确率", type: "line", smooth: true, symbol: "none", yAxisIndex: 1, data: curve.train, itemStyle: { color: "#2563eb" } },
-      { name: "验证准确率", type: "line", smooth: true, symbol: "none", yAxisIndex: 1, data: curve.val, itemStyle: { color: "#10b981" } },
-    ],
+    series,
   };
 
-  const lastLoss = curve.loss[curve.loss.length - 1];
-  const lastTrain = curve.train[curve.train.length - 1];
-  const lastVal = curve.val[curve.val.length - 1];
+  const lastLoss = curve.loss[curve.loss.length - 1]!;
+  const lastTrain = curve.train[curve.train.length - 1]!;
+  const lastVal = curve.val[curve.val.length - 1]!;
+  const laneBLast = {
+    loss: laneB.loss[laneB.loss.length - 1]!,
+    train: laneB.train[laneB.train.length - 1]!,
+    val: laneB.val[laneB.val.length - 1]!,
+  };
   const experimentSnapshot = useMemo(() => {
     const startedAt = Date.now();
     return {
       caseName: meta.name,
       runId: createRunId(meta.id),
       algorithm: "预计算典型训练曲线回放（非现场训练）",
-      algorithmVersion: "typical-curve-v1",
+      algorithmVersion: "typical-curve-v2",
       executionSource: "precomputed" as const,
       inputSource: "example" as const,
-      parameters: { epoch, totalEpochs: TOTAL_EPOCHS },
-      metrics: { epoch, loss: lastLoss, trainAccuracyPercent: lastTrain, validationAccuracyPercent: lastVal },
-      steps: [{ title: "预计算曲线回放", description: `回放至第 ${epoch}/${TOTAL_EPOCHS} 轮；数值来自固定典型曲线，不是本次浏览器或后端训练结果。` }],
+      parameters: {
+        epoch,
+        totalEpochs: TOTAL_EPOCHS,
+        presetA: presetAId,
+        presetB: laneCompare ? presetBId : null,
+        laneCompare,
+      },
+      metrics: {
+        epoch,
+        loss: lastLoss,
+        trainAccuracyPercent: lastTrain,
+        validationAccuracyPercent: lastVal,
+      },
+      steps: [
+        {
+          title: "预计算曲线回放",
+          description: `回放至第 ${epoch}/${TOTAL_EPOCHS} 轮；预设「${presetA.name}」只改变示意曲线的形态参数，数值来自固定典型曲线，不是本次浏览器或后端训练结果。`,
+        },
+        ...(laneCompare
+          ? [{
+              title: "双路并排对比",
+              description: `方案 B 使用预设「${presetB.name}」；两路共用同一 epoch 光标，统计按「每路 + 差值」两级展示。`,
+            }]
+          : []),
+      ],
       status: "succeeded" as const,
       groundTruth: { available: false, label: "预计算教学曲线，不构成真实模型评估真值" },
       startedAt,
       finishedAt: startedAt,
       message: "预计算教学曲线，未启动现场训练。",
     };
-  }, [epoch, lastLoss, lastTrain, lastVal, meta.id, meta.name]);
+  }, [epoch, laneCompare, lastLoss, lastTrain, lastVal, meta.id, meta.name, presetA.name, presetAId, presetB.name, presetBId]);
   useExperimentSnapshot(experimentSnapshot);
+
+  const statCards = (laneLabel: string, values: { loss: number; train: number; val: number }) => (
+    <div className="rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-900">
+      <p className="text-xs font-semibold text-slate-700 dark:text-slate-200">{laneLabel}</p>
+      <div className="mt-2 grid grid-cols-3 gap-2">
+        {[
+          ["训练损失", String(values.loss)],
+          ["训练准确率", `${values.train}%`],
+          ["验证准确率", `${values.val}%`],
+        ].map(([label, value]) => (
+          <div key={label} className="rounded-lg bg-slate-50 px-2 py-1.5 text-center dark:bg-slate-800/60">
+            <p className="text-[10px] text-slate-400">{label}</p>
+            <p className="mt-0.5 font-mono text-xs text-slate-700 dark:text-slate-200">{value}</p>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
 
   return (
     <CaseFrame meta={meta}>
+      <div className="rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-900">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">训练参数预设</p>
+          <button
+            type="button"
+            onClick={() => setLaneCompare((value) => !value)}
+            aria-pressed={laneCompare}
+            className={`rounded-lg border px-2.5 py-1 text-[11px] transition-colors ${
+              laneCompare
+                ? "border-brand-300 bg-brand-50 font-semibold text-brand-700 dark:border-brand-700 dark:bg-brand-900/30 dark:text-brand-300"
+                : "border-slate-200 text-slate-500 hover:border-brand-200 dark:border-slate-700 dark:text-slate-400"
+            }`}
+          >
+            {laneCompare ? "关闭双路并排" : "双路并排对比"}
+          </button>
+        </div>
+        <p className="mt-1 text-[10px] leading-relaxed text-slate-400">
+          预设只改变示意曲线的形态参数，并说明适用条件与会影响什么；本页不承诺任何效果数值。
+        </p>
+        <div className={`mt-2 grid gap-2 ${laneCompare ? "sm:grid-cols-2" : ""}`}>
+          {[
+            { label: laneCompare ? "方案 A" : "预设方案", id: presetAId, preset: presetA, onChange: setPresetAId, accent: "border-brand-300 text-brand-700 dark:border-brand-700 dark:text-brand-300" },
+            ...(laneCompare ? [{ label: "方案 B", id: presetBId, preset: presetB, onChange: setPresetBId, accent: "border-orange-300 text-orange-700 dark:border-orange-700 dark:text-orange-300" }] : []),
+          ].map((lane) => (
+            <div key={lane.label} className="rounded-lg border border-slate-200 p-2 dark:border-slate-700">
+              <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">{lane.label}</p>
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {TRAINING_PRESETS.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => lane.onChange(preset.id)}
+                    aria-pressed={lane.id === preset.id}
+                    className={`rounded-full border px-2 py-0.5 text-[10px] transition-colors ${
+                      lane.id === preset.id
+                        ? `${lane.accent} bg-white font-semibold dark:bg-slate-800`
+                        : "border-slate-200 text-slate-500 hover:border-brand-200 dark:border-slate-700 dark:text-slate-400"
+                    }`}
+                  >
+                    {preset.name}
+                  </button>
+                ))}
+              </div>
+              <p className="mt-1.5 text-[10px] leading-relaxed text-slate-500 dark:text-slate-400">
+                <span className="font-semibold text-slate-600 dark:text-slate-300">适用：</span>
+                {lane.preset.applies}
+              </p>
+              <p className="mt-0.5 text-[10px] leading-relaxed text-slate-500 dark:text-slate-400">
+                <span className="font-semibold text-slate-600 dark:text-slate-300">影响：</span>
+                {lane.preset.affects}
+              </p>
+            </div>
+          ))}
+        </div>
+      </div>
+
       <div className="flex flex-wrap items-center gap-3">
         <button
           type="button"
@@ -309,20 +425,45 @@ export function TrainingCurveReplay({ meta }: { meta: CaseMeta }) {
 
       <ThemedChart option={option} height={300} />
 
-      <div className="grid gap-2 sm:grid-cols-3">
-        {[
-          ["训练损失", String(lastLoss)],
-          ["训练准确率", `${lastTrain}%`],
-          ["验证准确率", `${lastVal}%`],
-        ].map(([label, value]) => (
-          <div key={label} className="rounded-lg border border-slate-200 px-3 py-2 dark:border-slate-700">
-            <p className="text-xs text-slate-400">{label}</p>
-            <p className="mt-0.5 font-mono text-sm text-slate-700 dark:text-slate-200">{value}</p>
+      {laneCompare ? (
+        <div className="space-y-2">
+          <div className="grid gap-2 sm:grid-cols-2">
+            {statCards(`方案 A · ${presetA.name}`, { loss: lastLoss, train: lastTrain, val: lastVal })}
+            {statCards(`方案 B · ${presetB.name}`, laneBLast)}
           </div>
-        ))}
-      </div>
+          <div className="rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-900">
+            <p className="text-xs font-semibold text-slate-700 dark:text-slate-200">第 {diff.epochs} 轮差值（A − B）</p>
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              <div className="rounded-lg bg-slate-50 px-2 py-1.5 text-center dark:bg-slate-800/60">
+                <p className="text-[10px] text-slate-400">训练损失差</p>
+                <p className="mt-0.5 font-mono text-xs text-slate-700 dark:text-slate-200">{diff.lossDelta >= 0 ? "+" : ""}{diff.lossDelta}</p>
+              </div>
+              <div className="rounded-lg bg-slate-50 px-2 py-1.5 text-center dark:bg-slate-800/60">
+                <p className="text-[10px] text-slate-400">验证准确率差（百分点）</p>
+                <p className="mt-0.5 font-mono text-xs text-slate-700 dark:text-slate-200">{diff.valDelta >= 0 ? "+" : ""}{diff.valDelta}</p>
+              </div>
+            </div>
+            <p className="mt-1.5 text-[10px] leading-relaxed text-slate-400">
+              两级统计：上面两张卡是每路独立末端值，本卡是同一轮次的差值汇总；全部来自示意曲线，不代表真实训练。
+            </p>
+          </div>
+        </div>
+      ) : (
+        <div className="grid gap-2 sm:grid-cols-3">
+          {[
+            ["训练损失", String(lastLoss)],
+            ["训练准确率", `${lastTrain}%`],
+            ["验证准确率", `${lastVal}%`],
+          ].map(([label, value]) => (
+            <div key={label} className="rounded-lg border border-slate-200 px-3 py-2 dark:border-slate-700">
+              <p className="text-xs text-slate-400">{label}</p>
+              <p className="mt-0.5 font-mono text-sm text-slate-700 dark:text-slate-200">{value}</p>
+            </div>
+          ))}
+        </div>
+      )}
       <p className="rounded-lg bg-slate-50 px-3 py-2 text-xs leading-relaxed text-slate-500 dark:bg-slate-800/60 dark:text-slate-400">
-        本案例展示典型训练曲线的形态：损失快速下降后趋缓，验证准确率逐渐贴近训练准确率。页面下方“结果展示”区域会呈现真实训练任务通过 SSE 推送的曲线。
+        本案例展示典型训练曲线的形态：损失快速下降后趋缓，验证准确率逐渐贴近训练准确率；双路并排用于对比不同预设的形态差异。页面下方“结果展示”区域会呈现真实训练任务通过 SSE 推送的曲线。
       </p>
     </CaseFrame>
   );

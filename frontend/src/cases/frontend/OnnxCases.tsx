@@ -9,6 +9,7 @@ import { isModelAvailable, loadManifest, loadModelConfig, pickModel, type ModelT
 import { runInference } from "../../inference/runner";
 import CaseFrame from "../CaseFrame";
 import CaseResult from "../CaseResult";
+import { classColor, drawAnnotationBox } from "./shared/annotate";
 
 const SAMPLES: Record<ModelTask, { name: string; src: string }[]> = {
   detection: [
@@ -265,18 +266,12 @@ function OnnxPanel({ meta, task, fallbackCaseId, fallbackParams }: OnnxPanelProp
         if (result.kind === "detection") {
           const context = baseCanvas.getContext("2d");
           if (context) {
-            context.lineWidth = 2;
-            context.font = "12px sans-serif";
             result.boxes.forEach((box) => {
-              context.strokeStyle = box.color;
-              context.strokeRect(box.x1, box.y1, box.x2 - box.x1, box.y2 - box.y1);
-              const label = `${box.label} ${(box.score * 100).toFixed(0)}%`;
-              const labelWidth = context.measureText(label).width + 8;
-              const labelY = Math.max(0, box.y1 - 16);
-              context.fillStyle = box.color;
-              context.fillRect(box.x1, labelY, labelWidth, 16);
-              context.fillStyle = "#ffffff";
-              context.fillText(label, box.x1 + 4, labelY + 12);
+              drawAnnotationBox(context, box, {
+                color: box.color ?? classColor(box.label),
+                width: 2,
+                tag: `${box.label} ${(box.score * 100).toFixed(0)}%`,
+              });
             });
           }
           const overlay = baseCanvas.toDataURL("image/png");

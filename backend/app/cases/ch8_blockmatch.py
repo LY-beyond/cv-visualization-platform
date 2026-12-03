@@ -147,6 +147,33 @@ def _disparity_map(source: np.ndarray, target: np.ndarray, max_disparity: int,
     return disparity, best, (costs if keep_costs else None)
 
 
+def _sgbm_disparity(left: np.ndarray, right: np.ndarray, max_disparity: int,
+                    window: int, uniqueness: int) -> Tuple[np.ndarray, int]:
+    """OpenCV SGBM：半全局代价聚合 + 唯一性检验 + 内部左右一致性。
+
+    返回 (视差图（像素），实际搜索上界)。SGBM 要求 numDisparities 为 16 的倍数。
+    """
+    num_disparities = max(16, int(np.ceil(max_disparity / 16.0) * 16))
+    block_size = int(min(11, max(3, window)))
+    if block_size % 2 == 0:
+        block_size += 1
+    matcher = cv2.StereoSGBM_create(
+        minDisparity=0,
+        numDisparities=num_disparities,
+        blockSize=block_size,
+        P1=8 * block_size * block_size,
+        P2=32 * block_size * block_size,
+        disp12MaxDiff=1,
+        uniquenessRatio=int(uniqueness),
+        speckleWindowSize=100,
+        speckleRange=2,
+        preFilterCap=31,
+        mode=cv2.STEREO_SGBM_MODE_SGBM_3WAY,
+    )
+    raw = matcher.compute(left, right).astype(np.float32) / 16.0
+    return raw, num_disparities
+
+
 def _zoom_patch(gray: np.ndarray, cx: int, cy: int, size: int, label: str) -> np.ndarray:
     """放大显示单个匹配窗口，用于展示窗口在右图上的搜索位置。"""
     height, width = gray.shape
@@ -197,9 +224,14 @@ class BlockMatchingCase(BaseCase):
         cost_name = str(params.get("cost", "SAD")).upper()
         if cost_name not in ("SAD", "SSD", "NCC"):
             cost_name = "SAD"
+        method = str(params.get("method", "block")).lower()
+        if method not in ("block", "sgbm"):
+            method = "block"
         window = param_int(params, "window", 7, 3, 9)
         window = min((3, 5, 7, 9), key=lambda value: abs(value - window))
         max_disparity = param_int(params, "disparity_range", 48, 16, 96)
+        uniqueness = param_int(params, "uniqueness", 10, 5, 30)
+        v_shift = param_int(params, "v_shift", 0, 0, 6)
         noise = param_float(params, "noise", 0.3, 0.0, 1.2)
         focal = param_float(params, "focal", 600.0, 200.0, 1500.0)
         baseline = param_float(params, "baseline", 0.12, 0.02, 0.6)
@@ -208,33 +240,48 @@ class BlockMatchingCase(BaseCase):
         median_raw = params.get("median", True)
         use_median = median_raw not in (False, 0, "0", "false", "False", "off")
 
-        left_f = left.astype(np.float32)
-        right_f = right.astype(np.float32)
-        disparity, best_cost, cost_volume = _disparity_map(
-            left_f, right_f, max_disparity, window, cost_name,
-        )
-        right_disparity, right_best, _ = _disparity_map(
-            right_f, left_f, max_disparity, window, cost_name,
-            reverse=True, keep_costs=False,
-        )
+        # 未校正演示：给右图加入垂直错位，同名点不再位于同一极线
+        if v_shift > 0:
+            right = np.roll(right, v_shift, axis=0)
+        rectified = v_shift == 0
 
         height, width = left.shape
         half = window // 2
         ys, xs = np.mgrid[0:height, 0:width]
-        valid = np.isfinite(best_cost)
-        valid &= (xs - disparity >= half) & (xs + half <= width - 1)
-        valid &= (ys >= half) & (ys + half <= height - 1)
+        search_max = max_disparity
+        cost_volume = None
 
-        # 左右一致性：左图视差 d 的点应能在右图 x-d 处得到相近视差
-        right_valid = np.isfinite(right_best)
-        sample_x = np.clip(xs - disparity.astype(np.int32), 0, width - 1)
-        counterpart = np.take_along_axis(
-            np.where(right_valid, right_disparity, 0.0), sample_x, axis=1,
-        )
-        valid &= (counterpart > 0) & (np.abs(disparity - counterpart) <= 1.0)
+        if method == "sgbm":
+            disparity, search_max = _sgbm_disparity(
+                left, right, max_disparity, window, uniqueness)
+            best_cost = np.where(disparity > 0, 1.0, np.inf)
+            valid = (disparity > 0) & (disparity < search_max)
+            valid &= (xs - disparity >= half) & (xs + half <= width - 1)
+            valid &= (ys >= half) & (ys + half <= height - 1)
+        else:
+            left_f = left.astype(np.float32)
+            right_f = right.astype(np.float32)
+            disparity, best_cost, cost_volume = _disparity_map(
+                left_f, right_f, max_disparity, window, cost_name,
+            )
+            right_disparity, right_best, _ = _disparity_map(
+                right_f, left_f, max_disparity, window, cost_name,
+                reverse=True, keep_costs=False,
+            )
+            valid = np.isfinite(best_cost)
+            valid &= (xs - disparity >= half) & (xs + half <= width - 1)
+            valid &= (ys >= half) & (ys + half <= height - 1)
+
+            # 左右一致性：左图视差 d 的点应能在右图 x-d 处得到相近视差
+            right_valid = np.isfinite(right_best)
+            sample_x = np.clip(xs - disparity.astype(np.int32), 0, width - 1)
+            counterpart = np.take_along_axis(
+                np.where(right_valid, right_disparity, 0.0), sample_x, axis=1,
+            )
+            valid &= (counterpart > 0) & (np.abs(disparity - counterpart) <= 1.0)
 
         if use_median:
-            filtered = cv2.medianBlur(np.clip(disparity, 0, max_disparity).astype(np.uint8), 5)
+            filtered = cv2.medianBlur(np.clip(disparity, 0, search_max).astype(np.uint8), 5)
             disparity_out = np.where(valid, filtered.astype(np.float32), 0.0)
         else:
             disparity_out = np.where(valid, disparity, 0.0)
@@ -244,7 +291,7 @@ class BlockMatchingCase(BaseCase):
         depth[~valid] = 0.0
         valid_count = int(valid.sum())
 
-        disparity_vis = np.clip(disparity_out / max(max_disparity, 1) * 255, 0, 255).astype(np.uint8)
+        disparity_vis = np.clip(disparity_out / max(search_max, 1) * 255, 0, 255).astype(np.uint8)
         disparity_color = cv2.applyColorMap(disparity_vis, cv2.COLORMAP_TURBO)
         disparity_color[~valid] = 0
 
@@ -265,47 +312,68 @@ class BlockMatchingCase(BaseCase):
         tint[~valid] = (60, 60, 210)
         consistency = cv2.addWeighted(base, 0.45, tint, 0.55, 0)
 
-        # 探针代价曲线：位置由归一化坐标映射到工作图，便于对比不同区域
+        # 探针位置：SGBM 没有显式代价体，改用有效视差分布直方图
         cy = int(np.clip(round(probe_y * (height - 1)), half, height - 1 - half))
         cx = int(np.clip(round(probe_x * (width - 1)), half, width - 1 - half))
-        curve = cost_volume[:, cy, cx]
-        curve_data = [
-            [index + 1, round(float(value), 4)]
-            for index, value in enumerate(curve) if np.isfinite(value)
-        ]
         best_d = int(max(1, round(float(disparity[cy, cx]))))
-        truth_d = int(gt[cy, cx]) if gt is not None else None
-        mark_lines = []
-        if truth_d is not None:
-            mark_lines.append({
-                "xAxis": truth_d,
-                "label": {"formatter": f"真值 {truth_d}px"},
-                "lineStyle": {"type": "dashed", "color": "#ef4444"},
-            })
-        option = {
-            "tooltip": {"trigger": "axis"},
-            "grid": {"left": 62, "right": 24, "top": 48, "bottom": 42},
-            "xAxis": {"type": "value", "name": "视差 d（像素）", "min": 0, "max": max_disparity},
-            "yAxis": {"type": "value", "name": f"{cost_name} 块代价"},
-            "series": [{
-                "name": cost_name,
-                "type": "line",
-                "smooth": True,
-                "showSymbol": False,
-                "data": curve_data,
-                "lineStyle": {"color": "#0d9488", "width": 2},
-                "markLine": {
-                    "symbol": "none",
-                    "silent": True,
-                    "data": mark_lines,
-                },
-                "markPoint": {
-                    "symbolSize": 46,
-                    "data": [{"type": "min", "name": "WTA"}],
-                    "label": {"formatter": "min"},
-                },
-            }],
-        }
+
+        if cost_volume is not None:
+            curve = cost_volume[:, cy, cx]
+            curve_data = [
+                [index + 1, round(float(value), 4)]
+                for index, value in enumerate(curve) if np.isfinite(value)
+            ]
+            truth_d = int(gt[cy, cx]) if gt is not None else None
+            mark_lines = []
+            if truth_d is not None:
+                mark_lines.append({
+                    "xAxis": truth_d,
+                    "label": {"formatter": f"真值 {truth_d}px"},
+                    "lineStyle": {"type": "dashed", "color": "#ef4444"},
+                })
+            option = {
+                "tooltip": {"trigger": "axis"},
+                "grid": {"left": 62, "right": 24, "top": 48, "bottom": 42},
+                "xAxis": {"type": "value", "name": "视差 d（像素）", "min": 0, "max": max_disparity},
+                "yAxis": {"type": "value", "name": f"{cost_name} 块代价"},
+                "series": [{
+                    "name": cost_name,
+                    "type": "line",
+                    "smooth": True,
+                    "showSymbol": False,
+                    "data": curve_data,
+                    "lineStyle": {"color": "#0d9488", "width": 2},
+                    "markLine": {
+                        "symbol": "none",
+                        "silent": True,
+                        "data": mark_lines,
+                    },
+                    "markPoint": {
+                        "symbolSize": 46,
+                        "data": [{"type": "min", "name": "WTA"}],
+                        "label": {"formatter": "min"},
+                    },
+                }],
+            }
+            chart_title = f"探针块代价曲线（第 {cy} 行 / 第 {cx} 列）"
+        else:
+            bins = 20
+            hist, edges = np.histogram(
+                disparity_out[valid], bins=bins, range=(1, max(search_max, 2)))
+            centers = (edges[:-1] + edges[1:]) / 2.0
+            option = {
+                "tooltip": {"trigger": "axis"},
+                "grid": {"left": 62, "right": 24, "top": 48, "bottom": 42},
+                "xAxis": {"type": "value", "name": "视差 d（像素）", "min": 0, "max": search_max},
+                "yAxis": {"type": "value", "name": "有效像素数"},
+                "series": [{
+                    "name": "SGBM 视差分布",
+                    "type": "bar",
+                    "data": [[round(float(c), 1), int(n)] for c, n in zip(centers, hist)],
+                    "itemStyle": {"color": "#0d9488"},
+                }],
+            }
+            chart_title = "有效视差分布（SGBM）"
 
         left_patch = _zoom_patch(left, cx, cy, window, f"LEFT {window}x{window}")
         right_patch = _zoom_patch(
@@ -322,86 +390,124 @@ class BlockMatchingCase(BaseCase):
             mae_text = "—（真实输入无真值）"
         else:
             mae_text = "-"
+        method_label = "SGBM" if method == "sgbm" else f"块匹配 {cost_name}"
         metrics = {
             "输入类型": "真实双目图像" if real else "合成双目场景",
+            "匹配方法": method_label,
             "窗口大小": f"{window} × {window}",
-            "代价函数": cost_name,
-            "视差范围": f"1 ~ {max_disparity} px",
+            "代价函数": "SGBM 块代价" if method == "sgbm" else cost_name,
+            "视差范围": f"1 ~ {search_max} px",
             "有效像素占比": f"{valid_count / float(valid.size) * 100:.1f}%",
             "视差平均绝对误差": mae_text,
+            "校正状态": "已校正" if rectified else f"未校正（垂直错位 {v_shift} px）",
             "中值滤波": "开启" if use_median else "关闭",
             "基线 / 焦距": f"{baseline:.2f} m / {int(focal)} px",
             "探针位置": f"({cx}, {cy})",
         }
+        if method == "sgbm":
+            metrics["唯一性阈值"] = f"{uniqueness}%"
 
-        steps = [
-            {"title": "① 左右校正", "description":
-             ("已按校正后的双目输入处理：同名点只在水平方向存在位移，垂直误差会直接影响匹配。"
-              if real else
-              "把左右相机图像校正到同一极线，同名点只在水平方向存在位移，"
-              "搜索从二维降为一维。"),
-             "formula": "x_L − x_R = d，y_L = y_R",
-             "image": to_data_url(montage([("LEFT", left), ("RIGHT", right)],
-                                          cols=2, cell=(300, 220)))},
-            {"title": "② 选择匹配窗口", "description":
-             f"以每个像素为中心取 {window}×{window} 的块作为描述子，"
-             "窗口越大越稳健，但边缘与细小结构会被过度平滑。",
-             "formula": "C(x, y, d) = cost(W_L(x, y), W_R(x − d, y))",
-             "image": to_data_url(_zoom_patch(left, cx, cy, window, f"window {window}x{window}"))},
-            {"title": "③ 逐视差计算块代价", "description":
-             f"在 1 ~ {max_disparity} px 内逐个视差滑动窗口并计算 {cost_name}，"
-             "得到代价体；示意图中右侧窗口向左移动 d 个像素后与左侧窗口比较。",
-             "formula": {
-                 "SAD": "C = Σ |I_L − I_R|",
-                 "SSD": "C = Σ (I_L − I_R)²",
-                 "NCC": "C = 1 − Σ(a−ā)(b−b̄) / √(Σ(a−ā)²Σ(b−b̄)²)",
-             }[cost_name],
-             "image": to_data_url(window_pair)},
-            {"title": "④ WTA 取最小代价", "description":
-             ("对每个像素在代价体中取代价最小的视差作为估计值。"
-              if real else
-              "对每个像素在代价体中取代价最小的视差作为估计值；"
-              "代价曲线图中红色虚线为合成场景真值。"),
-             "formula": "d*(x, y) = argmin_d C(x, y, d)",
-             "image": to_data_url(disparity_color)},
-            {"title": "⑤ 亚像素 / 后处理", "description":
-             ("对显著离群点做 5×5 中值滤波，并用左右一致性检查剔除遮挡与匹配歧义像素，"
-              "未通过像素置 0。") if use_median else
-             ("关闭中值滤波，仅保留左右一致性检查；未通过像素置 0。"),
-             "formula": "|d_L(x, y) − d_R(x − d_L, y)| ≤ 1",
-             "image": to_data_url(consistency)},
-            {"title": "⑥ 深度换算", "description":
-             "视差与深度成反比：视差越大越近；无效像素（边缘、视差越界、"
-             "遮挡）深度置 0 并显示为黑色。",
-             "formula": "Z = f · B / d",
-             "image": to_data_url(depth_color)},
-        ]
+        if method == "sgbm":
+            steps = [
+                {"title": "① 极线校正检查", "description":
+                 (f"右图被人为下移 {v_shift} px，同名点不再位于同一极线，一维搜索失效；"
+                  "把垂直错位调回 0 可对比 SGBM 的恢复情况。" if not rectified else
+                  "左右图已校正到同一极线，同名点只在水平方向存在位移，"
+                  "SGBM 只需沿行方向搜索视差。"),
+                 "formula": "y_L = y_R，x_L − x_R = d",
+                 "image": to_data_url(montage([("LEFT", left), ("RIGHT", right)],
+                                              cols=2, cell=(300, 220)))},
+                {"title": "② 块代价与半全局聚合", "description":
+                 f"SGBM 先计算 {window}×{window} 块代价，再沿多个方向做动态规划平滑；"
+                 "P1 惩罚相邻视差变化 1，P2 惩罚更大跳变，弱纹理区域因此更连续。",
+                 "formula": "E(D) = Σ C + Σ P1·[|Δd|=1] + Σ P2·[|Δd|>1]",
+                 "image": to_data_url(window_pair)},
+                {"title": "③ 唯一性检验", "description":
+                 f"最优代价必须比次优代价低 {uniqueness}% 才保留，抑制重复纹理造成的歧义匹配；"
+                 "SGBM 内部同时用 disp12MaxDiff 做左右一致性检查。",
+                 "formula": "C_second − C_best > uniqueness/100 · C_best",
+                 "image": to_data_url(disparity_color)},
+                {"title": "④ 中值滤波与深度换算", "description":
+                 ("对离群视差做 5×5 中值滤波后，按 Z = f·B/d 换算深度；"
+                  "无效像素（越界、唯一性不足、左右不一致）置 0。") if use_median else
+                 ("关闭中值滤波，仅保留唯一性检验与左右一致性；"
+                  "无效像素置 0 后按 Z = f·B/d 换算深度。"),
+                 "formula": "Z = f · B / d",
+                 "image": to_data_url(depth_color)},
+            ]
+        else:
+            steps = [
+                {"title": "① 左右校正", "description":
+                 (f"右图存在 {v_shift} px 垂直错位，未满足极线约束；先把它调回 0 再比较匹配质量。"
+                  if not rectified else
+                  "已按校正后的双目输入处理：同名点只在水平方向存在位移，垂直误差会直接影响匹配。"
+                  if real else
+                  "把左右相机图像校正到同一极线，同名点只在水平方向存在位移，"
+                  "搜索从二维降为一维。"),
+                 "formula": "x_L − x_R = d，y_L = y_R",
+                 "image": to_data_url(montage([("LEFT", left), ("RIGHT", right)],
+                                              cols=2, cell=(300, 220)))},
+                {"title": "② 选择匹配窗口", "description":
+                 f"以每个像素为中心取 {window}×{window} 的块作为描述子，"
+                 "窗口越大越稳健，但边缘与细小结构会被过度平滑。",
+                 "formula": "C(x, y, d) = cost(W_L(x, y), W_R(x − d, y))",
+                 "image": to_data_url(_zoom_patch(left, cx, cy, window, f"window {window}x{window}"))},
+                {"title": "③ 逐视差计算块代价", "description":
+                 f"在 1 ~ {max_disparity} px 内逐个视差滑动窗口并计算 {cost_name}，"
+                 "得到代价体；示意图中右侧窗口向左移动 d 个像素后与左侧窗口比较。",
+                 "formula": {
+                     "SAD": "C = Σ |I_L − I_R|",
+                     "SSD": "C = Σ (I_L − I_R)²",
+                     "NCC": "C = 1 − Σ(a−ā)(b−b̄) / √(Σ(a−ā)²Σ(b−b̄)²)",
+                 }[cost_name],
+                 "image": to_data_url(window_pair)},
+                {"title": "④ WTA 取最小代价", "description":
+                 ("对每个像素在代价体中取代价最小的视差作为估计值。"
+                  if real else
+                  "对每个像素在代价体中取代价最小的视差作为估计值；"
+                  "代价曲线图中红色虚线为合成场景真值。"),
+                 "formula": "d*(x, y) = argmin_d C(x, y, d)",
+                 "image": to_data_url(disparity_color)},
+                {"title": "⑤ 亚像素 / 后处理", "description":
+                 ("对显著离群点做 5×5 中值滤波，并用左右一致性检查剔除遮挡与匹配歧义像素，"
+                  "未通过像素置 0。") if use_median else
+                 ("关闭中值滤波，仅保留左右一致性检查；未通过像素置 0。"),
+                 "formula": "|d_L(x, y) − d_R(x − d_L, y)| ≤ 1",
+                 "image": to_data_url(consistency)},
+                {"title": "⑥ 深度换算", "description":
+                 "视差与深度成反比：视差越大越近；无效像素（边缘、视差越界、"
+                 "遮挡）深度置 0 并显示为黑色。",
+                 "formula": "Z = f · B / d",
+                 "image": to_data_url(depth_color)},
+            ]
 
         images = [
             image_item("左图（参考）", cv2.cvtColor(left, cv2.COLOR_GRAY2BGR),
                        "程序化分层场景，纹理固定随机种子生成"),
             image_item("右图（目标）", cv2.cvtColor(right, cv2.COLOR_GRAY2BGR),
-                       "由真值视差正向投影得到，仅存在水平位移"),
+                       "由真值视差正向投影得到，仅存在水平位移"
+                       if rectified else f"演示未校正：右图额外下移 {v_shift} px"),
             image_item("视差图（伪彩色）", disparity_color,
-                       f"WTA + 左右一致性；无效像素置黑，范围 1 ~ {max_disparity} px"),
+                       f"{method_label} + 后处理；无效像素置黑，范围 1 ~ {search_max} px"),
             image_item("深度图（伪彩色）", depth_color,
                        "按 Z = f·B/d 换算；无效像素深度置 0（黑色）"),
-            image_item("左右一致性检查", consistency,
+            image_item("有效像素标记", consistency,
                        "绿色为通过检查的有效像素，红色为无效像素"),
         ]
 
         return CaseOutput(
             images=images,
-            charts=[chart_item(
-                f"探针块代价曲线（第 {cy} 行 / 第 {cx} 列）", option,
-            )],
+            charts=[chart_item(chart_title, option)],
             steps=steps,
             metrics=metrics,
             message=(
                 "真实双目输入按已校正图像处理；未提供真值，仅报告有效视差占比与左右一致性，"
                 "深度结果依赖你填写的焦距与基线，不应解释为精度指标。"
                 if real else
-                f"当前 {cost_name} + {window}×{window} 窗口，视差搜索 1 ~ {max_disparity} px；"
-                "彩色块状区域对应分层的已知真值视差，可用于检验匹配精度。"
+                f"当前 {method_label} + {window}×{window} 窗口，"
+                f"视差搜索 1 ~ {search_max} px；"
+                + ("右图存在垂直错位，用于对照“未校正”对匹配的影响。"
+                   if not rectified else
+                   "彩色块状区域对应分层的已知真值视差，可用于检验匹配精度。")
             ),
         )
