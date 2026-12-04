@@ -361,6 +361,8 @@ export default function CornerLab({ meta }: { meta: CaseMeta }) {
           </LabPanel>
         </div>
       </div>
+      {/* 隐藏的源画布：paintSource / onUpload 都往这里画，缺失会导致主视图恒为空白 */}
+      <canvas ref={sourceRef} width={SRC_W} height={SRC_H} className="hidden" />
       <canvas ref={workRef} className="hidden" />
       <canvas ref={probeRef} className="hidden" />
     </CaseFrame>

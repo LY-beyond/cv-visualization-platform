@@ -130,4 +130,95 @@ describe("residualDensity", () => {
   it("未知层返回空序列", () => {
     expect(residualDensity(twoLevelTimeline(), 5)).toEqual([]);
   });
+
+  it("只有初始猜测的层返回一条 estimated 采样", () => {
+    const timeline = buildEntityTimeline(0, 10, 10, [
+      { level: 0, scale: 1, status: "weak-texture", iterations: 0, samples: [sample(0, 0.4, 0.2, null)] },
+    ]);
+    expect(residualDensity(timeline, 0)).toEqual([{ iteration: 0, value: 0, estimated: true }]);
+  });
+});
+
+describe("buildEntityTimeline 的组件透传", () => {
+  it("保留每层状态与正式迭代次数，供选中面板展示", () => {
+    const timeline = twoLevelTimeline();
+    expect(timeline.levels[0]).toMatchObject({ level: 1, scale: 2, status: "converged", iterations: 2 });
+    expect(timeline.levels[1]).toMatchObject({ level: 0, scale: 1, status: "converged", iterations: 1 });
+  });
+
+  it("不修改传入的轨迹数组", () => {
+    const input = [
+      { level: 0, scale: 1, status: "converged", iterations: 1, samples: [sample(0, 0, 0, null)] },
+    ];
+    buildEntityTimeline(1, 0, 0, input);
+    expect(input).toHaveLength(1);
+    expect(input[0].samples).toHaveLength(1);
+  });
+});
+
+describe("两条时间轴的退化输入", () => {
+  it("累计迭代取整并夹到 0：负数与小数不会越界", () => {
+    const timeline = twoLevelTimeline();
+    expect(resolveByGlobalIteration(timeline, -5)?.globalIteration).toBe(0);
+    expect(resolveByGlobalIteration(timeline, 1.9)?.globalIteration).toBe(1);
+  });
+
+  it("层内采样下标为小数时视为越界", () => {
+    expect(resolveAt(twoLevelTimeline(), 0, 1.5)).toBeNull();
+  });
+
+  it("跳过没有采样的中间层，不把它计入累计迭代", () => {
+    const timeline = buildEntityTimeline(0, 20, 20, [
+      { level: 2, scale: 4, status: "converged", iterations: 2, samples: [sample(0, 0, 0, null), sample(1, 1, 1, 3), sample(2, 2, 2, 1)] },
+      { level: 1, scale: 2, status: "weak-texture", iterations: 0, samples: [] },
+      { level: 0, scale: 1, status: "converged", iterations: 1, samples: [sample(0, 8, 8, null), sample(1, 9, 9, 0.5)] },
+    ]);
+    expect(totalIterations(timeline)).toBe(3);
+    const first = resolveByGlobalIteration(timeline, 0);
+    expect([first?.level, first?.iteration]).toEqual([2, 0]);
+    const lastCoarse = resolveByGlobalIteration(timeline, 2);
+    expect([lastCoarse?.level, lastCoarse?.iteration]).toEqual([2, 2]);
+    // 累计第 3 次落在最细层，中间空层被跳过
+    const firstFine = resolveByGlobalIteration(timeline, 3);
+    expect([firstFine?.level, firstFine?.iteration]).toEqual([0, 1]);
+    expect(firstFine?.globalIteration).toBe(3);
+  });
+
+  it("只有初始猜测时累计时间轴退化为单点", () => {
+    const timeline = buildEntityTimeline(0, 5, 5, [
+      { level: 0, scale: 1, status: "max-iterations", iterations: 0, samples: [sample(0, 0.3, -0.2, null)] },
+    ]);
+    expect(totalIterations(timeline)).toBe(0);
+    expect(resolveByGlobalIteration(timeline, 0)?.uOriginal).toBeCloseTo(0.3, 10);
+    expect(resolveByGlobalIteration(timeline, 7)?.uOriginal).toBeCloseTo(0.3, 10);
+  });
+});
+
+describe("两条时间轴的自洽性", () => {
+  it("每个累计迭代都能反查到同一位移与同一层内序号", () => {
+    const timeline = twoLevelTimeline();
+    const total = totalIterations(timeline);
+    expect(total).toBe(3);
+    for (let global = 0; global <= total; global += 1) {
+      const byGlobal = resolveByGlobalIteration(timeline, global);
+      expect(byGlobal).not.toBeNull();
+      // 累计序号回填自身，保证两条轴互为逆映射
+      expect(byGlobal?.globalIteration).toBe(global);
+      const levelIndex = timeline.levels.findIndex((item) => item.level === byGlobal?.level);
+      const byPair = resolveAt(timeline, levelIndex, byGlobal!.iteration);
+      expect(byPair?.uOriginal).toBeCloseTo(byGlobal!.uOriginal, 10);
+      expect(byPair?.vOriginal).toBeCloseTo(byGlobal!.vOriginal, 10);
+      expect(byPair?.residual).toBe(byGlobal?.residual);
+    }
+  });
+
+  it("位移随累计迭代推进而与最终结果同向靠近", () => {
+    const timeline = twoLevelTimeline();
+    const last = resolveByGlobalIteration(timeline, totalIterations(timeline));
+    const guess = resolveByGlobalIteration(timeline, 0);
+    expect(last?.uOriginal).toBeCloseTo(4.6, 10);
+    // 初始猜测来自粗层，与最终位移方向一致但幅度不同
+    expect(guess?.isLevelEnd).toBe(false);
+    expect(Math.sign(guess!.uOriginal)).toBe(Math.sign(last!.uOriginal));
+  });
 });

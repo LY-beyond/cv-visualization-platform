@@ -253,6 +253,8 @@ export default function EdgeLab({ meta }: { meta: CaseMeta }) {
           )}
         </div>
       </div>
+      {/* 隐藏的源画布：合成图与上传图都画在这里，缺失会导致所有视图空白 */}
+      <canvas ref={sourceRef} width={SRC_W} height={SRC_H} className="hidden" />
     </CaseFrame>
   );
 }

@@ -4,8 +4,10 @@ import { lab2 } from "./lab2";
 import { lab3 } from "./lab3";
 import { lab4 } from "./lab4";
 import { lab5 } from "./lab5";
+import { lab6 } from "./lab6";
+import { lab7 } from "./lab7";
 
-export const labs: LabMeta[] = [lab1, lab2, lab3, lab4, lab5];
+export const labs: LabMeta[] = [lab1, lab2, lab3, lab4, lab5, lab6, lab7];
 
 export function getLab(id: string | undefined): LabMeta | undefined {
   return labs.find((lab) => lab.id === id);

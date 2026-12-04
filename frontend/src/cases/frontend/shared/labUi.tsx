@@ -6,6 +6,7 @@
 import { useId, type KeyboardEvent, type ReactNode } from "react";
 
 import Formula from "../../../viz/Formula";
+import { rangeProgressPercent } from "../../../lib/rangeProgress";
 
 export function LabPanel({
   title,
@@ -56,6 +57,7 @@ export function SliderRow({
   const id = useId();
   const hintId = `${id}-hint`;
   const formatted = `${Number.isInteger(step) ? value : value.toFixed(2)}${suffix ?? ""}`;
+  const percent = rangeProgressPercent(value, min, max);
   return (
     <div className="space-y-1">
       <div className="flex items-center justify-between text-[11px]">
@@ -72,6 +74,7 @@ export function SliderRow({
         aria-valuetext={formatted}
         aria-describedby={hint ? hintId : undefined}
         onChange={(e) => onChange(Number(e.target.value))}
+        style={{ ["--range-progress" as string]: `${percent}%` }}
         className="w-full accent-brand-500"
       />
       {hint && <p id={hintId} className="text-[10px] leading-relaxed text-slate-400">{hint}</p>}
@@ -179,6 +182,7 @@ export function PlaybackBar({
           step={0.5}
           value={speed}
           onChange={(e) => onSpeed(Number(e.target.value))}
+          style={{ ["--range-progress" as string]: `${rangeProgressPercent(speed, 0.5, 3)}%` }}
           className="w-16 accent-brand-500"
         />
         {speed}×

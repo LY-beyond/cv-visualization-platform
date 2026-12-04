@@ -15,13 +15,15 @@ import {
 } from "./graph/graphModel";
 import { buildGraphOption, graphKindText, type GraphLayoutKind } from "./graph/graphOptions";
 
-/** 五次上机实验对应的主章节，用于图谱过滤与连线。 */
+/** 七次上机实验对应的主章节，用于图谱过滤与连线。 */
 const LAB_CHAPTER: Record<string, string> = {
   lab1: "ch1",
   lab2: "ch2",
   lab3: "ch3",
   lab4: "ch4",
   lab5: "ch5",
+  lab6: "ch6",
+  lab7: "ch6-action",
 };
 
 const CASE_BUDGET = 200;

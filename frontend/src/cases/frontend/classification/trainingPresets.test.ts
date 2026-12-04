@@ -77,4 +77,70 @@ describe("laneComparison", () => {
     expect(diff.lossDelta).toBe(0);
     expect(diff.valDelta).toBe(0);
   });
+
+  it("两路长度不同时只比较共同前缀", () => {
+    const laneA = { epochs: [1, 2], loss: [1, 0.5], train: [70, 80], val: [80, 90] };
+    const laneB = { epochs: [1], loss: [0.2], train: [75], val: [85] };
+    const diff = laneComparison(laneA, laneB);
+    expect(diff.epochs).toBe(1);
+    expect(diff.lossDelta).toBe(0.8);
+    expect(diff.valDelta).toBe(-5);
+  });
+
+  it("差值按固定精度取整，避免浮点尾数进入统计卡", () => {
+    const diff = laneComparison(curveFor(30, 1), curveFor(30, 1.3));
+    expect(`${diff.lossDelta}`.split(".")[1]?.length ?? 0).toBeLessThanOrEqual(3);
+    expect(`${diff.valDelta}`.split(".")[1]?.length ?? 0).toBeLessThanOrEqual(1);
+  });
+});
+
+describe("曲线形态的边界", () => {
+  it("epoch 小于 1 时夹到单点，不产生空数组或 NaN", () => {
+    for (const epoch of [0, -3]) {
+      const curve = curveFor(epoch, 1);
+      expect(curve.epochs).toEqual([1]);
+      expect(curve.loss).toHaveLength(1);
+      expect(Number.isFinite(curve.loss[0]!)).toBe(true);
+      expect(Number.isFinite(curve.train[0]!)).toBe(true);
+      expect(Number.isFinite(curve.val[0]!)).toBe(true);
+    }
+  });
+
+  it("三条序列与 epoch 轴等长且 epoch 从 1 递增", () => {
+    const curve = curveFor(17, 1.3);
+    expect(curve.epochs).toHaveLength(17);
+    expect(curve.loss).toHaveLength(17);
+    expect(curve.train).toHaveLength(17);
+    expect(curve.val).toHaveLength(17);
+    expect(curve.epochs[0]).toBe(1);
+    expect(curve.epochs[16]).toBe(17);
+  });
+
+  it("小学习率同轮次损失更高（收敛更慢），较大学习率前期损失更低", () => {
+    const standard = curveFor(30, 1);
+    const slow = curveFor(30, 0.25);
+    const fast = curveFor(30, 1.3);
+    // 第 10 轮（索引 9）
+    expect(slow.loss[9]!).toBeGreaterThan(standard.loss[9]!);
+    expect(fast.loss[9]!).toBeLessThan(standard.loss[9]!);
+    // 收敛更慢：小学习率末端损失仍高于标准
+    expect(slow.loss[29]!).toBeGreaterThan(standard.loss[29]!);
+  });
+
+  it("发散阈值边界：1.6 不触发回升，超过 1.6 才触发", () => {
+    const atBoundary = curveFor(30, 1.6);
+    for (let index = 1; index < atBoundary.loss.length; index += 1) {
+      expect(atBoundary.loss[index]!).toBeLessThanOrEqual(atBoundary.loss[index - 1]! + 1e-9);
+    }
+    const justOver = curveFor(30, 1.61);
+    const minLoss = Math.min(...justOver.loss);
+    expect(justOver.loss[justOver.loss.length - 1]!).toBeGreaterThan(minLoss);
+  });
+
+  it("标准预设下验证准确率不高于训练准确率", () => {
+    const curve = curveFor(30, 1);
+    for (let index = 0; index < curve.train.length; index += 1) {
+      expect(curve.val[index]!).toBeLessThanOrEqual(curve.train[index]!);
+    }
+  });
 });

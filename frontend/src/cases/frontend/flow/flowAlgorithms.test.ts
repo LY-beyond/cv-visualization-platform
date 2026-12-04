@@ -154,6 +154,68 @@ describe("pyramidLK", () => {
   });
 });
 
+describe("轨迹采样的边界形态", () => {
+  it("最粗层的初始猜测恒为 (0,0)，且不记录残差", () => {
+    const a = randomTexture(W, H, 37);
+    const b = warp(a, W, H, 4, -2, 0);
+    const points = makeGrid(W, H, 16).filter(({ x, y }) => x >= 24 && x < W - 24 && y >= 24 && y < H - 24);
+    const tracked = pyramidLK(a, b, W, H, points, 4, 3, { maxIterations: 12 })
+      .find((flow) => flow.valid && flow.trajectory.length > 1);
+    expect(tracked).toBeDefined();
+    expect(tracked!.trajectory[0].samples[0]).toEqual({ iteration: 0, u: 0, v: 0, residual: null });
+  });
+
+  it("迭代上限约束采样条数：每层最多 maxIterations + 1 条", () => {
+    const a = randomTexture(W, H, 41);
+    const b = warp(a, W, H, 3, 2, 0);
+    const points = makeGrid(W, H, 16).filter(({ x, y }) => x >= 24 && x < W - 24 && y >= 24 && y < H - 24);
+    const flows = pyramidLK(a, b, W, H, points, 4, 3, { maxIterations: 3 });
+    for (const flow of flows) {
+      for (const trace of flow.trajectory) {
+        expect(trace.samples.length).toBeLessThanOrEqual(4);
+        expect(trace.samples.length).toBeGreaterThanOrEqual(1);
+      }
+    }
+  });
+
+  it("末层采样与 flow.residuals、flow.residual 保持一致", () => {
+    const a = randomTexture(W, H, 43);
+    const b = warp(a, W, H, -4, 3, 0);
+    const points = makeGrid(W, H, 16).filter(({ x, y }) => x >= 24 && x < W - 24 && y >= 24 && y < H - 24);
+    const tracked = pyramidLK(a, b, W, H, points, 4, 3, { maxIterations: 12 })
+      .find((flow) => flow.valid && flow.trajectory.length > 0);
+    expect(tracked).toBeDefined();
+    const lastTrace = tracked!.trajectory[tracked!.trajectory.length - 1];
+    expect(tracked!.residuals).toEqual(lastTrace.residuals);
+    const lastSample = lastTrace.samples[lastTrace.samples.length - 1];
+    expect(lastSample.residual).toBeCloseTo(tracked!.residual, 10);
+    expect(lastSample.u * lastTrace.scale).toBeCloseTo(tracked!.u, 10);
+    expect(lastSample.v * lastTrace.scale).toBeCloseTo(tracked!.v, 10);
+  });
+
+  it("弱纹理与越界点同样返回初始猜测采样，供选中面板解释失败时刻", () => {
+    const flat = new Float32Array(W * H).fill(120);
+    const [weak] = pyramidLK(flat, flat, W, H, [{ x: 48, y: 40 }], 4, 3);
+    expect(weak.valid).toBe(false);
+    expect(weak.trajectory.length).toBeGreaterThan(0);
+    for (const trace of weak.trajectory) {
+      expect(trace.samples[0]).toMatchObject({ iteration: 0, residual: null });
+      expect(trace.samples.length).toBe(1);
+    }
+
+    const a = randomTexture(W, H, 47);
+    const b = warp(a, W, H, 4, 2, 0);
+    // 起点落在图像外的点在第一层就会触发越界判定，状态确定
+    const edge = pyramidLK(a, b, W, H, [{ x: -3, y: 40 }, { x: W + 2, y: 40 }], 4, 3);
+    expect(edge.every((flow) => !flow.valid)).toBe(true);
+    for (const flow of edge) {
+      expect(flow.status).toBe("out-of-bounds");
+      expect(flow.trajectory.length).toBeGreaterThan(0);
+      expect(flow.trajectory[0].samples).toEqual([{ iteration: 0, u: 0, v: 0, residual: null }]);
+    }
+  });
+});
+
 describe("bidirectionalLK", () => {
   it("接受一致的正反向跟踪，并把遮挡对应标为失败", () => {
     const a = randomTexture(W, H, 19);

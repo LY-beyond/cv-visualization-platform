@@ -289,6 +289,51 @@ details[open] summary svg.chevron {
   animation: path-dash-flow 1.4s linear infinite;
 }
 
+/* ---------- 发展时间线 ---------- */
+
+/* 当前里程碑所在线段上流动的虚线，靠背景位移制造「节点流动」观感 */
+@keyframes timeline-flow-move {
+  to {
+    background-position-x: 24px;
+  }
+}
+.timeline-flow {
+  background-image: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.92) 0 5px, transparent 5px 12px);
+  background-size: 24px 100%;
+  animation: timeline-flow-move 1.1s linear infinite;
+}
+
+/* 选中节点外圈的脉冲光晕 */
+@keyframes timeline-halo {
+  0% {
+    transform: scale(0.85);
+    opacity: 0.5;
+  }
+  70%,
+  100% {
+    transform: scale(1.8);
+    opacity: 0;
+  }
+}
+.timeline-halo {
+  animation: timeline-halo 2.2s ease-out infinite;
+}
+
+/* 里程碑详情卡切换时的轻微上浮 */
+@keyframes timeline-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.timeline-card-in {
+  animation: timeline-card-in 0.24s ease-out both;
+}
+
 .scrollbar-none {
   scrollbar-width: none;
 }

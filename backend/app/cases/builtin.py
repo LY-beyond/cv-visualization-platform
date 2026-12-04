@@ -340,7 +340,8 @@ _CASES: List[CaseMeta] = [
     CaseMeta(id="face_embedding", name="人脸嵌入空间", chapter="ch6", implementation="backend",
              description="投影人脸特征，展示同类聚拢、异类推远与 Triplet/角度间隔作用。"),
     CaseMeta(id="face_align", name="关键点对齐示意", chapter="ch6", implementation="backend",
-             description="展示五关键点位置与人脸对齐结果。"),
+             description="展示五关键点位置与人脸对齐结果；可接入摄像头抓拍，用 Viola–Jones 检测真实人脸后做相似变换对齐。",
+             supported_inputs=["left"]),
     CaseMeta(id="distance_match", name="匹配距离演示", chapter="ch6", implementation="frontend",
              description="调节阈值，观察同类/异类匹配的接受与拒绝分界与分布曲线。",
              params=[_slider("threshold", "距离阈值", 1.0, 0.2, 2.0, 0.05)]),
@@ -349,6 +350,14 @@ _CASES: List[CaseMeta] = [
     CaseMeta(id="tracking_kalman", name="卡尔曼滤波跟踪", chapter="ch7", implementation="backend",
              description="含噪观测下用匀速模型跟踪二维目标，对比滤波前后的轨迹与误差。",
              params=[_slider("noise", "观测噪声 σ", 4, 0.5, 20, 0.5), _slider("steps", "轨迹帧数", 60, 20, 120, 10)]),
+    CaseMeta(id="sot_metric_lab", name="SOT 指标实验台", chapter="ch7", implementation="frontend",
+             description="确定性仿真真值/预测轨迹，实时计算 Success 曲线、AUC、SR@0.5 与 Precision@20px，观察噪声、漂移与遮挡对指标的影响。"),
+
+    # 第6章（下）人体动作识别
+    CaseMeta(id="temporal_action_localization", name="时序动作定位沙盘", chapter="ch6-action", implementation="frontend",
+             description="用同一条逐秒运动能量信号对比滑动窗口、两阶段与自底向上（BSN）三种定位范式，候选区间按 IoU 真实评估。"),
+    CaseMeta(id="conv3d_receptive", name="2D/3D 卷积时空感受野", chapter="ch6-action", implementation="frontend",
+             description="对比 2D 帧级核与 C3D 式 3×3×3 核的时间/空间感受野与参数量，理解 3D 卷积如何建模帧间时序。"),
 
     # 第8章 多目视觉
     CaseMeta(id="camera_model", name="相机模型", chapter="ch8", implementation="frontend",

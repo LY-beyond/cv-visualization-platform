@@ -8,6 +8,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { CaseMeta } from "../../api/types";
 import { useLabRuntime } from "../../experiments/LabRuntime";
 import { createRunId } from "../../experiments/types";
+import { useCamera } from "../../hooks/useCamera";
 import Formula from "../../viz/Formula";
 import CaseFrame from "../CaseFrame";
 import { getImageData, imageToGrayscale, loadImageFile } from "./shared/imageUtil";
@@ -34,7 +35,7 @@ const SYNTHETIC_H = 192;
 const MAX_WORK_SIDE = 256;
 const VIDEO_FRAME_INTERVAL = 1 / 30;
 
-type SourceMode = "synthetic" | "pair" | "video";
+type SourceMode = "synthetic" | "pair" | "video" | "camera";
 type ViewMode = "arrows" | "dense";
 type TimelineMode = "levels" | "global";
 
@@ -165,6 +166,10 @@ export default function OpticalFlowLab({ meta }: { meta: CaseMeta }) {
   const [videoTime, setVideoTime] = useState(0);
   const [videoReady, setVideoReady] = useState(false);
   const [videoFrames, setVideoFrames] = useState<FramePair | null>(null);
+  const [cameraFrames, setCameraFrames] = useState<FramePair | null>(null);
+  const camera = useCamera();
+  const cameraLive = camera.status === "live";
+  const previousCameraFrameRef = useRef<ImageData | null>(null);
   const [mediaBusy, setMediaBusy] = useState(false);
   const [mediaError, setMediaError] = useState<string | null>(null);
 
@@ -206,7 +211,30 @@ export default function OpticalFlowLab({ meta }: { meta: CaseMeta }) {
     return framePairFromData(aData, bData, label);
   }, [pairA, pairB]);
 
-  const frames = mode === "synthetic" ? syntheticFrames : mode === "pair" ? pairFrames : videoFrames;
+  // 摄像头来源：每 260 ms 取相邻两帧，交给同一套金字塔 LK 求解「画面中的真实运动」
+  useEffect(() => {
+    if (mode !== "camera" || !cameraLive) return undefined;
+    const timer = window.setInterval(() => {
+      const video = camera.videoRef.current;
+      if (!video || video.readyState < 2 || !video.videoWidth) return;
+      const { width, height } = fitWorkSize(video.videoWidth, video.videoHeight);
+      const current = readVideoFrame(video, width, height);
+      const previous = previousCameraFrameRef.current;
+      if (previous && previous.width === width && previous.height === height) {
+        setCameraFrames(framePairFromData(previous, current, "摄像头相邻采样（260 ms）"));
+      }
+      previousCameraFrameRef.current = current;
+    }, 260);
+    return () => window.clearInterval(timer);
+  }, [mode, cameraLive]);
+
+  const frames = mode === "camera"
+    ? cameraFrames
+    : mode === "synthetic"
+      ? syntheticFrames
+      : mode === "pair"
+        ? pairFrames
+        : videoFrames;
   const workWidth = frames?.width ?? SYNTHETIC_W;
   const workHeight = frames?.height ?? SYNTHETIC_H;
 
@@ -464,6 +492,11 @@ export default function OpticalFlowLab({ meta }: { meta: CaseMeta }) {
 
   const changeMode = (next: SourceMode) => {
     invalidateMedia();
+    if (next !== "camera") {
+      camera.stop();
+      setCameraFrames(null);
+      previousCameraFrameRef.current = null;
+    }
     setMode(next);
   };
 
@@ -597,8 +630,35 @@ export default function OpticalFlowLab({ meta }: { meta: CaseMeta }) {
                 { value: "synthetic", label: "合成" },
                 { value: "pair", label: "双图" },
                 { value: "video", label: "视频" },
+                { value: "camera", label: "摄像头" },
               ]}
             />
+            {mode === "camera" && (
+              <div className="mt-3 space-y-2 rounded-lg border border-slate-200 p-2 dark:border-slate-700">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => (cameraLive ? camera.stop() : void camera.start())}
+                    aria-pressed={cameraLive}
+                    className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                      cameraLive
+                        ? "border-rose-300 text-rose-600 hover:border-rose-400 dark:border-rose-800 dark:text-rose-300"
+                        : "border-slate-200 text-slate-600 hover:border-brand-300 dark:border-slate-700 dark:text-slate-300"
+                    }`}
+                  >
+                    {camera.status === "starting" ? "正在打开…" : cameraLive ? "关闭摄像头" : "打开摄像头"}
+                  </button>
+                  <span className="text-[10px] text-slate-400">
+                    {cameraLive ? "每 260 ms 取相邻两帧做金字塔 LK，位移为画面中的真实运动" : "打开后以本机画面作为光流输入"}
+                  </span>
+                </div>
+                {camera.message && <p className="text-[10px] text-rose-500 dark:text-rose-300">{camera.message}</p>}
+                <p className="text-[10px] leading-relaxed text-slate-400">
+                  画面只在浏览器内处理、不上传；框选画面中的点可查看该点逐层迭代的位移与残差。若场景静止，光流接近 0 属于正确结果，请让手或物体在镜头前移动。
+                </p>
+                <video ref={camera.videoRef} muted playsInline className="hidden" />
+              </div>
+            )}
             {mode === "pair" && (
               <div className="mt-3 space-y-2">
                 <div className="grid grid-cols-2 gap-2">

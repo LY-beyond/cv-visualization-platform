@@ -57,6 +57,9 @@ const StereoLab = lazy(() => import("./frontend/StereoLab"));
 const FrequencyLab = lazy(() => import("./frontend/FrequencyLab"));
 const PhashLab = lazy(() => import("./frontend/hash/PhashLab"));
 const LiveDetectLab = lazy(() => import("./frontend/live/LiveDetectLab"));
+const TemporalLocalizationLab = lazy(() => import("./frontend/ActionCases").then((module) => ({ default: module.TemporalLocalizationLab })));
+const Conv3dReceptiveLab = lazy(() => import("./frontend/ActionCases").then((module) => ({ default: module.Conv3dReceptiveLab })));
+const SotMetricLab = lazy(() => import("./frontend/TrackingCases").then((module) => ({ default: module.SotMetricLab })));
 
 export type CaseComponent = ComponentType<{ meta: CaseMeta }>;
 
@@ -97,6 +100,9 @@ const registry: Record<string, CaseComponent> = {
   frequency_lab: FrequencyLab,
   perceptual_hash: PhashLab,
   realtime_detect: LiveDetectLab,
+  temporal_action_localization: TemporalLocalizationLab,
+  conv3d_receptive: Conv3dReceptiveLab,
+  sot_metric_lab: SotMetricLab,
   block_matching: StereoLab,
   box_format: BoxFormatDemo,
   iou_calc: IouCalculator,

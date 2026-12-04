@@ -15,7 +15,7 @@ export default function LabsPage() {
         <p className="text-xs font-semibold uppercase tracking-[0.2em] text-brand-600">Lab Archive</p>
         <h1 className="mt-2 text-2xl font-bold text-slate-900 dark:text-white lg:text-3xl">上机实验中心</h1>
         <p className="mt-2 max-w-3xl text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-          五次上机实验的完整档案：实验任务与原理、报告中的真实数据、结果图、预计算推理结果与思考题。
+          七次上机实验的完整档案：实验任务与原理、报告中的真实数据、结果图、预计算推理结果与思考题。
           章节里的交互案例与这里双向跳转——案例页标注「来自实验 N」，档案里的知识点可直接跳到对应案例。
         </p>
         <p className="mt-3 text-xs text-slate-400">

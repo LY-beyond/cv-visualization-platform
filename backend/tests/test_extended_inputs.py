@@ -49,6 +49,33 @@ class PairCase(LegacyCase):
         return CaseOutput(message="extended")
 
 
+class FaceAlignCameraInputTest(unittest.TestCase):
+    """face_align 接入摄像头抓拍后的输入契约与失败路径。"""
+
+    def setUp(self) -> None:
+        self.case = case_registry.get("face_align")
+
+    def test_meta_declares_single_image_input(self) -> None:
+        self.assertEqual(list(self.case.meta.supported_inputs), ["left"])
+
+    def test_without_inputs_keeps_builtin_example(self) -> None:
+        output = self.case.execute_extended({}, None, DecodedCaseInputs())
+        self.assertEqual(output.metrics["输入来源"], "内置示例图")
+        self.assertEqual(output.metrics["关键点数量"], 5)
+
+    def test_undecodable_payload_raises_value_error(self) -> None:
+        with self.assertRaises(ValueError) as context:
+            self.case.execute_extended({}, None, DecodedCaseInputs(left=b"not-an-image"))
+        self.assertIn("不是可解码的图像", str(context.exception))
+
+    def test_blank_frame_reports_no_face_instead_of_fabricating(self) -> None:
+        blank = np.full((240, 320, 3), 180, dtype=np.uint8)
+        buffer = cv2.imencode(".png", blank)[1].tobytes()
+        with self.assertRaises(ValueError) as context:
+            self.case.execute_extended({}, None, DecodedCaseInputs(left=buffer))
+        self.assertIn("未在画面中检测到人脸", str(context.exception))
+
+
 class ExtendedInputContractTest(unittest.TestCase):
     def test_metadata_defaults_to_no_extended_inputs(self) -> None:
         meta = CaseMeta(id="x", name="x", chapter="x", description="x")

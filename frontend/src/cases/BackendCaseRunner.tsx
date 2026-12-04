@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { api } from "../api/client";
 import type { CaseInputs, CaseMeta, CaseOutput } from "../api/types";
@@ -7,11 +7,15 @@ import { findChapter } from "../chapters/config";
 import ParamPanel from "../components/ParamPanel";
 import { useLabRuntime } from "../experiments/LabRuntime";
 import { compactParameters, createRunId, type ExperimentMetric, type InputSource } from "../experiments/types";
+import { useCamera } from "../hooks/useCamera";
 import { useProgressStore } from "../stores/progressStore";
 import CaseResult from "./CaseResult";
 import { defaultValues } from "./params";
 
 const EMPTY_PARAMS: Record<string, unknown> = {};
+
+/** 声明了单图输入、且页面提供摄像头抓拍的案例。 */
+const CAMERA_CAPTURE_CASES = new Set(["face_align"]);
 
 interface Props {
   meta: CaseMeta;
@@ -42,6 +46,15 @@ export default function BackendCaseRunner({
   const publishSnapshot = useLabRuntime();
 
   const canRun = meta.implemented && meta.implementation !== "frontend";
+  const supportsCamera = CAMERA_CAPTURE_CASES.has(meta.id);
+  const camera = useCamera({ width: 640, height: 480 });
+  const cameraLive = camera.status === "live";
+  const [captured, setCaptured] = useState<string | null>(null);
+  // 摄像头抓拍结果作为单图扩展输入；外部显式传入 inputs 时优先使用外部输入。
+  const effectiveInputs = useMemo<CaseInputs | undefined>(() => {
+    if (inputs) return inputs;
+    return captured ? { left: captured } : undefined;
+  }, [captured, inputs]);
 
   useEffect(() => {
     if (!canRun || meta.params.length === 0) {
@@ -79,6 +92,7 @@ export default function BackendCaseRunner({
     setOutput(null);
     setError(null);
     setRunning(false);
+    setCaptured(null);
   }, [meta.id, meta.params]);
 
   useEffect(() => () => {
@@ -93,7 +107,7 @@ export default function BackendCaseRunner({
     const runId = createRunId(meta.id);
     const requestValues = { ...values, ...fixedParams };
     const parameters = compactParameters(requestValues);
-    const source = inputSource ?? (inputs || Object.values(values).some(
+    const source = inputSource ?? (effectiveInputs || Object.values(values).some(
       (value) => typeof value === "string" && value.startsWith("data:"),
     ) ? "upload" : "example");
     const groundTruth = { available: false, label: "该通用后端案例未声明真值" };
@@ -114,7 +128,7 @@ export default function BackendCaseRunner({
       startedAt,
     });
     try {
-      const result = await api.cases.execute(meta.id, { params: requestValues, inputs });
+      const result = await api.cases.execute(meta.id, { params: requestValues, inputs: effectiveInputs });
       if (ticket !== requestId.current) return;
       setOutput(result);
       visitCase(meta.chapter, meta.id);
@@ -167,7 +181,19 @@ export default function BackendCaseRunner({
     } finally {
       if (ticket === requestId.current) setRunning(false);
     }
-  }, [canRun, fixedParams, inputSource, inputs, meta, publishSnapshot, values, visitCase]);
+  }, [canRun, effectiveInputs, fixedParams, inputSource, meta, publishSnapshot, values, visitCase]);
+
+  const captureFrame = useCallback(() => {
+    const video = camera.videoRef.current;
+    if (!video || !video.videoWidth) return;
+    const canvas = document.createElement("canvas");
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    const context = canvas.getContext("2d");
+    if (!context) return;
+    context.drawImage(video, 0, 0, canvas.width, canvas.height);
+    setCaptured(canvas.toDataURL("image/jpeg", 0.9));
+  }, [camera.videoRef]);
 
   useEffect(() => {
     if (!autoRun || !canRun) return;
@@ -182,6 +208,69 @@ export default function BackendCaseRunner({
         values={values}
         onChange={(name, value) => setValues((previous) => ({ ...previous, [name]: value }))}
       />
+
+      {supportsCamera && (
+        <div className="rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">输入来源</span>
+            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+              {captured ? "摄像头抓拍" : "内置示例图"}
+            </span>
+            <button
+              type="button"
+              onClick={() => (cameraLive ? camera.stop() : void camera.start())}
+              aria-pressed={cameraLive}
+              className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                cameraLive
+                  ? "border-rose-300 text-rose-600 hover:border-rose-400 dark:border-rose-800 dark:text-rose-300"
+                  : "border-slate-200 text-slate-600 hover:border-brand-300 dark:border-slate-700 dark:text-slate-300"
+              }`}
+            >
+              {camera.status === "starting" ? "正在打开…" : cameraLive ? "关闭摄像头" : "打开摄像头"}
+            </button>
+            <button
+              type="button"
+              onClick={captureFrame}
+              disabled={!cameraLive}
+              className="rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-medium text-slate-600 transition-colors hover:border-brand-300 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:text-slate-300"
+            >
+              抓拍一帧并对齐
+            </button>
+            {captured && (
+              <button
+                type="button"
+                onClick={() => setCaptured(null)}
+                className="rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] text-slate-500 transition-colors hover:border-brand-300 dark:border-slate-700 dark:text-slate-300"
+              >
+                恢复示例图
+              </button>
+            )}
+          </div>
+          {camera.message && <p className="mt-2 text-[11px] text-rose-500 dark:text-rose-300">{camera.message}</p>}
+          {/* 视频元素常驻挂载：useCamera.start() 需要它才能绑定流，只在开启时可见 */}
+          <video
+            ref={camera.videoRef}
+            muted
+            playsInline
+            className={
+              cameraLive
+                ? "mt-2 aspect-[4/3] w-full max-w-xs -scale-x-100 rounded-lg bg-slate-900 object-cover"
+                : "hidden"
+            }
+          />
+          {captured && (
+            <div className="mt-2 flex items-center gap-2">
+              <img src={captured} alt="摄像头抓拍" className="h-16 w-20 rounded-md object-cover" />
+              <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                已使用抓拍结果重新计算：后端用 Viola–Jones 检测人脸，眼睛优先用 Haar 检测，鼻与嘴角按人脸框比例估计。
+              </p>
+            </div>
+          )}
+          <p className="mt-2 text-[11px] leading-relaxed text-slate-400">
+            抓拍画面只在浏览器内截取后随请求发送给本地后端计算，不写入磁盘；请正对镜头、保证光照均匀。未检测到人脸时会给出提示并保留上一次结果。
+          </p>
+        </div>
+      )}
 
       {canRun && (
         <div className="flex flex-wrap items-center gap-3">
