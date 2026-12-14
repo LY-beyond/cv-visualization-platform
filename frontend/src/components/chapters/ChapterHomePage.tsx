@@ -1,6 +1,7 @@
 import { NavLink } from "react-router-dom";
 
 import { activeChapters, chapterSteps, type ChapterStepKey } from "../../chapters/config";
+import { chapterMechanisms } from "../../chapters/mechanism";
 import { useProgressStore } from "../../stores/progressStore";
 import { useModuleContext } from "./ModuleShell";
 
@@ -18,7 +19,7 @@ export default function ChapterHomePage() {
   // 每一步的“内容量”摘要，让目录页能看出会学到什么
   const summary: Record<ChapterStepKey, string> = {
     concept: `${chapter.knowledge.length} 个知识点${chapter.formulas?.length ? ` · ${chapter.formulas.length} 个公式` : ""}`,
-    mechanism: `${chapter.figures?.length ?? 0} 张课件结构图`,
+    mechanism: `${(chapterMechanisms[chapter.id] ?? chapter.figures ?? []).length} 个算法拆解专题`,
     lab: `${cases.length} 个交互案例`,
     train: `${trainableCount} 个可训练模型 · ${chapterModels.length} 个关联模型`,
   };

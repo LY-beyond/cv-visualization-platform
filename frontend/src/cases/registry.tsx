@@ -2,7 +2,7 @@ import { lazy, type ComponentType } from "react";
 
 import type { CaseMeta } from "../api/types";
 
-const ConvSlide = lazy(() => import("./frontend/BasicCases").then((module) => ({ default: module.ConvSlide })));
+const ConvSlide = lazy(() => import("./frontend/ConvSlideCase"));
 const PoolingDemo = lazy(() => import("./frontend/BasicCases").then((module) => ({ default: module.PoolingDemo })));
 const BowAnimation = lazy(() => import("./frontend/ClassificationCases").then((module) => ({ default: module.BowAnimation })));
 const CnnStructure = lazy(() => import("./frontend/ClassificationCases").then((module) => ({ default: module.CnnStructure })));

@@ -391,17 +391,18 @@ main:has(.cv-quest-page) {
 }
 
 .cv-world-card::before {
-  inset: 12px 12px 12px 190px;
+  /* 左边界与地图列对齐：16px 内边距 + 176px 信息列 + 14px 间距，避免压住左侧文字 */
+  inset: 12px 12px 12px 206px;
   border-radius: 18px;
-  opacity: 0.26;
+  opacity: 0.62;
   background: var(--world-bg-image) center / cover no-repeat;
-  filter: saturate(0.95) contrast(1.04);
+  filter: saturate(1.05) contrast(1.06);
   mix-blend-mode: multiply;
 }
 
 .cv-world-card::after {
   background:
-    linear-gradient(90deg, rgba(255, 255, 255, 0.78) 0%, rgba(255, 255, 255, 0.56) 34%, rgba(255, 255, 255, 0.4) 72%, rgba(255, 255, 255, 0.66) 100%),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.86) 0%, rgba(255, 255, 255, 0.3) 30%, rgba(255, 255, 255, 0.14) 68%, rgba(255, 255, 255, 0.32) 100%),
     radial-gradient(circle at 18% 28%, color-mix(in srgb, var(--world-color) 9%, transparent), transparent 21%),
     radial-gradient(circle at 82% 64%, color-mix(in srgb, var(--world-color) 10%, transparent), transparent 26%);
 }
@@ -718,6 +719,40 @@ main:has(.cv-quest-page) {
 
 .world-level-node.is-boss em { top: calc(100% + 52px); }
 
+/* ---------- 多关卡世界：按宽度折行，必要时缩小节点 ---------- */
+
+.cv-world-card--compact .world-level-node {
+  --badge-size: 40px;
+  width: 76px;
+  height: 44px;
+}
+
+.cv-world-card--compact .world-level-node strong {
+  top: calc(100% + 2px);
+  width: 56px;
+  font-size: 10.5px;
+  line-height: 1.15;
+}
+
+.cv-world-card--compact .world-level-node em {
+  top: calc(100% + 32px);
+  padding: 1px 6px;
+  font-size: 9.5px;
+}
+
+.cv-world-card--compact .world-level-node.is-boss {
+  --badge-size: 46px;
+  width: 82px;
+  height: 50px;
+}
+
+.cv-world-card--compact .world-level-node.is-boss strong {
+  top: calc(100% + 14px);
+  width: 72px;
+}
+
+.cv-world-card--compact .world-level-node.is-boss em { top: calc(100% + 46px); }
+
 .level-tooltip {
   position: absolute;
   z-index: 20;
@@ -970,11 +1005,11 @@ main:has(.cv-quest-page) {
   border-color: color-mix(in srgb, var(--world-color) 34%, #1e293b);
 }
 
-.dark .cv-world-card::before { mix-blend-mode: screen; opacity: 0.18; }
+.dark .cv-world-card::before { mix-blend-mode: screen; opacity: 0.42; }
 
 .dark .cv-world-card::after {
   background:
-    linear-gradient(90deg, rgba(15, 23, 42, 0.82) 0%, rgba(15, 23, 42, 0.62) 34%, rgba(15, 23, 42, 0.42) 72%, rgba(15, 23, 42, 0.7) 100%),
+    linear-gradient(90deg, rgba(15, 23, 42, 0.88) 0%, rgba(15, 23, 42, 0.5) 30%, rgba(15, 23, 42, 0.28) 68%, rgba(15, 23, 42, 0.52) 100%),
     radial-gradient(circle at 18% 28%, color-mix(in srgb, var(--world-color) 14%, transparent), transparent 22%);
 }
 

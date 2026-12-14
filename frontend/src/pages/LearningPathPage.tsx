@@ -268,7 +268,7 @@ export default function LearningPathPage() {
               <span>World Quest Map</span>
               <h2>四大学习世界</h2>
             </div>
-            <p>悬停或点击关卡查看右侧详情，双击直接进入案例</p>
+            <p>点击关卡查看右侧详情，双击直接进入案例</p>
           </div>
 
           <div className="cv-quest-world-list">

@@ -701,7 +701,7 @@ export const chapters: ChapterConfig[] = [
   {
     id: "ch7",
     order: "07",
-    steps: ["concept", "lab"],
+    steps: ["concept", "mechanism", "lab"],
     requires: ["ch2", "ch3"],
     title: "目标跟踪",
     subtitle: "从生成式模型到多目标关联",
@@ -809,7 +809,7 @@ export const chapters: ChapterConfig[] = [
   {
     id: "ch8",
     order: "08",
-    steps: ["concept", "lab"],
+    steps: ["concept", "mechanism", "lab"],
     requires: ["ch2", "ch2-stitch"],
     title: "多目视觉",
     subtitle: "双目几何与深度估计",
@@ -875,7 +875,7 @@ export const chapters: ChapterConfig[] = [
   {
     id: "ch9",
     order: "09",
-    steps: ["concept", "lab", "train"],
+    steps: ["concept", "mechanism", "lab", "train"],
     requires: ["ch3"],
     title: "视觉问答",
     subtitle: "图文对齐与多模态推理",
@@ -942,7 +942,7 @@ export const chapters: ChapterConfig[] = [
   {
     id: "ch10",
     order: "10",
-    steps: ["concept", "lab", "train"],
+    steps: ["concept", "mechanism", "lab", "train"],
     requires: ["ch3", "ch4"],
     title: "人体姿态估计",
     subtitle: "从热图到骨架的关键点检测",
@@ -1009,7 +1009,7 @@ export const chapters: ChapterConfig[] = [
   {
     id: "ch11",
     order: "11",
-    steps: ["concept", "lab", "train"],
+    steps: ["concept", "mechanism", "lab", "train"],
     requires: ["ch3"],
     title: "生成模型",
     subtitle: "从潜变量到图像的对抗生成",

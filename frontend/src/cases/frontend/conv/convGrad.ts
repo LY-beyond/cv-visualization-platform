@@ -27,6 +27,10 @@ export interface GradStep {
   highlightDb?: boolean;
   highlightB?: boolean;
   matrices: GradMatrices;
+  /** 当前 3×3 感受野在 X 上的左上角；前向 / 反向模式用于滑窗动画 */
+  window?: { row: number; col: number };
+  /** 前向的逐项乘积进度；乘积面板按 shown 逐项揭示 */
+  products?: { values: number[]; shown: number; sum: number };
 }
 
 export const X = [
@@ -107,8 +111,17 @@ const cell = (r: number, c: number) => `${r},${c}`;
 export function buildForwardSteps(): GradStep[] {
   const steps: GradStep[] = [];
   const Z = zeros(2, 2);
+  // 行优先展开一个感受野的 9 个乘积，供乘积面板逐项揭示。
+  const productsAt = (i: number, j: number): number[] => {
+    const values: number[] = [];
+    for (let u = 0; u < 3; u += 1) {
+      for (let v = 0; v < 3; v += 1) values.push(X[i + u][j + v] * K[u][v]);
+    }
+    return values;
+  };
   for (let i = 0; i < 2; i += 1) {
     for (let j = 0; j < 2; j += 1) {
+      const products = productsAt(i, j);
       steps.push({
         title: `计算输出 Z[${i},${j}]`,
         desc: `取输入 X 中以 (${i},${j}) 为左上角的 3×3 感受野，与卷积核 K 逐元素相乘再求和，最后加偏置 b=${BIAS}。`,
@@ -116,6 +129,8 @@ export function buildForwardSteps(): GradStep[] {
         fallback: `Z[${i},${j}] = Σ X·K + b`,
         highlight: { Z: [cell(i, j)] },
         matrices: snapshot({ Z }),
+        window: { row: i, col: j },
+        products: { values: products, shown: 0, sum: 0 },
       });
       const patchX: string[] = [];
       const patchK: string[] = [];
@@ -132,6 +147,8 @@ export function buildForwardSteps(): GradStep[] {
         fallback: "X_patch ⊙ K",
         highlight: { X: patchX, K: patchK },
         matrices: snapshot({ Z }),
+        window: { row: i, col: j },
+        products: { values: products, shown: 0, sum: 0 },
       });
       let sum = 0;
       for (let u = 0; u < 3; u += 1) {
@@ -145,6 +162,8 @@ export function buildForwardSteps(): GradStep[] {
             fallback: `X·K = ${f(product)}`,
             highlight: { X: [cell(i + u, j + v)], K: [cell(u, v)] },
             matrices: snapshot({ Z }),
+            window: { row: i, col: j },
+            products: { values: products, shown: u * 3 + v + 1, sum },
           });
         }
       }
@@ -156,6 +175,8 @@ export function buildForwardSteps(): GradStep[] {
         fallback: `Z[${i},${j}] = ${f(Z[i][j])}`,
         highlight: { Z: [cell(i, j)] },
         matrices: snapshot({ Z }),
+        window: { row: i, col: j },
+        products: { values: products, shown: 9, sum },
       });
     }
   }
@@ -178,6 +199,7 @@ export function buildBackwardSteps(): GradStep[] {
         fallback: `dZ = ${f(g)}`,
         highlight: { dZ: [cell(i, j)] },
         matrices: snapshot({ Z, dK, dX, db }),
+        window: { row: i, col: j },
       });
       for (let u = 0; u < 3; u += 1) {
         for (let v = 0; v < 3; v += 1) {
@@ -190,6 +212,7 @@ export function buildBackwardSteps(): GradStep[] {
             fallback: `dK += X·dZ`,
             highlight: { dK: [cell(u, v)], X: [cell(i + u, j + v)] },
             matrices: snapshot({ Z, dK, dX, db }),
+            window: { row: i, col: j },
           });
         }
       }
@@ -202,6 +225,7 @@ export function buildBackwardSteps(): GradStep[] {
         highlight: {},
         highlightDb: true,
         matrices: snapshot({ Z, dK, dX, db }),
+        window: { row: i, col: j },
       });
       for (let u = 0; u < 3; u += 1) {
         for (let v = 0; v < 3; v += 1) {
@@ -214,6 +238,7 @@ export function buildBackwardSteps(): GradStep[] {
             fallback: `dX += K·dZ`,
             highlight: { dX: [cell(i + u, j + v)], K: [cell(u, v)] },
             matrices: snapshot({ Z, dK, dX, db }),
+            window: { row: i, col: j },
           });
         }
       }

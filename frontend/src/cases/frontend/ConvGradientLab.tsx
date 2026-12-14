@@ -26,6 +26,10 @@ const MODE_LABELS: Record<GradMode, string> = {
   update: "参数更新",
 };
 
+/** 矩阵单元格固定尺寸，滑窗覆盖层用同一组数字做像素定位。 */
+const CELL = 36;
+const GAP = 2;
+
 function cellColor(value: number, maxAbs: number): string {
   const t = Math.max(0, Math.min(1, (value / maxAbs + 1) / 2));
   return heatColor(t, HEAT_DIVERGING);
@@ -38,6 +42,7 @@ function MatrixGrid({
   maxAbs,
   onPick,
   accent,
+  windowBox,
 }: {
   name: string;
   matrix: number[][];
@@ -45,6 +50,8 @@ function MatrixGrid({
   maxAbs: number;
   onPick?: (r: number, c: number) => void;
   accent: string;
+  /** 3×3 滑窗左上角，随步骤在矩阵上平滑移动 */
+  windowBox?: { row: number; col: number };
 }) {
   const rows = matrix.length;
   const cols = matrix[0]?.length ?? 0;
@@ -53,29 +60,48 @@ function MatrixGrid({
       <p className="text-[11px] font-bold" style={{ color: accent }}>
         {name}
       </p>
-      <div
-        className="grid gap-0.5 rounded-lg border border-slate-200 bg-slate-50 p-1 dark:border-slate-700 dark:bg-slate-800"
-        style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
-      >
-        {matrix.map((row, r) =>
-          row.map((value, c) => {
-            const key = `${r},${c}`;
-            const active = highlight.includes(key);
-            return (
-              <button
-                key={key}
-                type="button"
-                onClick={() => onPick?.(r, c)}
-                title={`${name}[${r},${c}] = ${value.toFixed(3)}`}
-                className={`flex h-9 w-9 items-center justify-center rounded text-[10px] font-mono transition-all sm:h-10 sm:w-10 sm:text-[11px] ${
-                  active ? "ring-2 ring-brand-500 ring-offset-1 animate-pulse" : "hover:scale-105"
-                }`}
-                style={{ backgroundColor: cellColor(value, maxAbs), color: Math.abs(value) > maxAbs * 0.55 ? "#fff" : "#0f172a" }}
-              >
-                {value.toFixed(2)}
-              </button>
-            );
-          }),
+      <div className="relative">
+        <div
+          className="grid rounded-lg border border-slate-200 bg-slate-50 p-1 dark:border-slate-700 dark:bg-slate-800"
+          style={{ gridTemplateColumns: `repeat(${cols}, ${CELL}px)`, gap: GAP }}
+        >
+          {matrix.map((row, r) =>
+            row.map((value, c) => {
+              const key = `${r},${c}`;
+              const active = highlight.includes(key);
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => onPick?.(r, c)}
+                  title={`${name}[${r},${c}] = ${value.toFixed(3)}`}
+                  className={`flex items-center justify-center rounded text-[10px] font-mono transition-all ${
+                    active ? "ring-2 ring-brand-500 ring-offset-1 animate-pulse" : "hover:scale-105"
+                  }`}
+                  style={{
+                    width: CELL,
+                    height: CELL,
+                    backgroundColor: cellColor(value, maxAbs),
+                    color: Math.abs(value) > maxAbs * 0.55 ? "#fff" : "#0f172a",
+                  }}
+                >
+                  {value.toFixed(2)}
+                </button>
+              );
+            }),
+          )}
+        </div>
+        {windowBox && (
+          <div
+            className="pointer-events-none absolute z-10 rounded-md bg-amber-300/20 ring-2 ring-amber-400 transition-transform duration-300 ease-out"
+            style={{
+              left: 5,
+              top: 5,
+              width: 3 * CELL + 2 * GAP,
+              height: 3 * CELL + 2 * GAP,
+              transform: `translate(${windowBox.col * (CELL + GAP)}px, ${windowBox.row * (CELL + GAP)}px)`,
+            }}
+          />
         )}
       </div>
       <p className="text-[9px] text-slate-400">
@@ -198,7 +224,7 @@ export default function ConvGradientLab({ meta }: { meta: CaseMeta }) {
           style={{ backgroundImage: "linear-gradient(180deg,#eef2ff 0%,#ffffff 60%,#f8fafc 100%)" }}
         >
           <div className="flex flex-wrap items-start justify-center gap-4">
-            <MatrixGrid name="X 输入" matrix={m.X} highlight={current.highlight.X ?? []} maxAbs={maxAbs} onPick={(r, c) => pickCell("X", m.X, r, c)} accent={matrixAccent.X} />
+            <MatrixGrid name="X 输入" matrix={m.X} highlight={current.highlight.X ?? []} maxAbs={maxAbs} onPick={(r, c) => pickCell("X", m.X, r, c)} accent={matrixAccent.X} windowBox={current.window} />
             <MatrixGrid name="K 卷积核" matrix={m.K} highlight={current.highlight.K ?? []} maxAbs={maxAbs} onPick={(r, c) => pickCell("K", m.K, r, c)} accent={matrixAccent.K} />
             <ScalarBox label={`b = ${BIAS}`} value={m.bnew} maxAbs={maxAbs} accent="#94a3b8" />
             <MatrixGrid name="Z 输出" matrix={m.Z} highlight={current.highlight.Z ?? []} maxAbs={maxAbs} onPick={(r, c) => pickCell("Z", m.Z, r, c)} accent={matrixAccent.Z} />
@@ -227,6 +253,7 @@ export default function ConvGradientLab({ meta }: { meta: CaseMeta }) {
         <LabPanel title={`步骤 ${stepIndex + 1} / ${steps.length} · ${current.title}`}>
           <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">{current.desc}</p>
           <Formula latex={current.latex} fallback={current.fallback} displayMode={false} className="mt-1.5 text-[12px]" />
+          {current.products && <ProductsStrip data={current.products} />}
         </LabPanel>
 
         <StepStrip steps={steps.map((s) => ({ title: s.title.length > 10 ? s.title.slice(0, 10) + "…" : s.title }))} active={stepIndex} onSelect={(i) => { setStepIndex(i); setPlaying(false); }} />
@@ -240,6 +267,46 @@ export default function ConvGradientLab({ meta }: { meta: CaseMeta }) {
         </LabPanel>
       </div>
     </CaseFrame>
+  );
+}
+
+/** 前向模式的乘积条：9 项逐个点亮，右侧同步部分和与进度。 */
+function ProductsStrip({ data }: { data: NonNullable<GradStep["products"]> }) {
+  const { values, shown, sum } = data;
+  return (
+    <div className="mt-2 flex flex-wrap items-start gap-3 rounded-lg bg-slate-50 px-2.5 py-2 dark:bg-slate-800">
+      <div>
+        <p className="text-[9px] text-slate-400">逐项乘积 X·K（{shown}/9）</p>
+        <div className="mt-1 grid w-[112px] grid-cols-3 gap-0.5">
+          {values.map((value, index) => {
+            const revealed = index < shown;
+            const latest = index === shown - 1;
+            return (
+              <div
+                key={index}
+                className={`flex h-8 items-center justify-center rounded font-mono text-[9px] transition-all duration-200 ${
+                  revealed
+                    ? "bg-amber-50 text-slate-800 ring-1 ring-amber-300 dark:bg-amber-900/30 dark:text-amber-100 dark:ring-amber-700"
+                    : "bg-white text-slate-400 ring-1 ring-slate-200 dark:bg-slate-900 dark:text-slate-600 dark:ring-slate-700"
+                } ${latest ? "ring-2 ring-amber-400" : ""}`}
+              >
+                {revealed ? value.toFixed(2) : "·"}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+      <div className="min-w-[110px] flex-1">
+        <p className="text-[9px] text-slate-400">累加和 Σ</p>
+        <p className="font-mono text-base leading-tight text-brand-600 dark:text-brand-300">{sum.toFixed(3)}</p>
+        <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
+          <div
+            className="h-full rounded-full bg-gradient-to-r from-brand-500 to-violet-500 transition-all duration-200"
+            style={{ width: `${(shown / 9) * 100}%` }}
+          />
+        </div>
+      </div>
+    </div>
   );
 }
 

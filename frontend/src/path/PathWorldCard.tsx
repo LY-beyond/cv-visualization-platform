@@ -9,6 +9,14 @@ const NODE_WIDTH = 96;
 const NODE_SPACING = 96;
 const TOP_OFFSET = 28;
 
+/** 关卡多于该数量时按可用宽度折行展示，避免横向滚动导致节点看不全。 */
+const DENSE_THRESHOLD = 6;
+const DENSE_MARGIN = 44;
+const DENSE_BASE_Y = 96;
+const DENSE_ROW_GAP = 128;
+/** 折行布局中每个节点最小需要的水平空间。 */
+const DENSE_SLOT = 72;
+
 const DRIFT = [0, -8, 12, -14, 14, -6, 12, -10, 8, -8, 10, 0];
 const WAVE = [142, 86, 154, 110, 76, 146, 104, 174, 126, 82, 158, 116];
 
@@ -17,7 +25,14 @@ interface Point {
   y: number;
 }
 
-function buildPoints(count: number, width: number): Point[] {
+interface MapLayout {
+  dense: boolean;
+  compact: boolean;
+  height: number;
+  points: Point[];
+}
+
+function wavePoints(count: number, width: number): Point[] {
   const startX = 58;
   const endX = width - 58;
   const span = Math.max(endX - startX, 1);
@@ -28,6 +43,43 @@ function buildPoints(count: number, width: number): Point[] {
       y: WAVE[index % WAVE.length] + TOP_OFFSET + (DRIFT[index % DRIFT.length] ?? 0),
     };
   });
+}
+
+/**
+ * 计算关卡节点布局。
+ * 关卡较少时保持单行波浪；关卡较多时按可用宽度折成多行并反向排布，
+ * 让每一关都能在当前卡片宽度内完整显示。
+ */
+function buildLayout(count: number, width: number): MapLayout {
+  if (count <= DENSE_THRESHOLD) {
+    return { dense: false, compact: false, height: MAP_HEIGHT, points: wavePoints(count, width) };
+  }
+  const span = Math.max(width - DENSE_MARGIN * 2, 1);
+  const initialPerRow = Math.min(count, Math.max(3, Math.floor(span / DENSE_SLOT) + 1));
+  let rows = Math.ceil(count / initialPerRow);
+  const perRow = Math.ceil(count / rows);
+  rows = Math.ceil(count / perRow);
+  const slot = perRow > 1 ? span / (perRow - 1) : span;
+  // 折行世界统一使用紧凑节点，保证相邻标签不互相遮挡
+  const compact = true;
+
+  const points = Array.from({ length: count }, (_, index) => {
+    const row = Math.floor(index / perRow);
+    const column = index % perRow;
+    // 奇数行反向排布，路线像地图一样折返
+    const slotIndex = row % 2 === 1 ? perRow - 1 - column : column;
+    return {
+      x: DENSE_MARGIN + slot * slotIndex,
+      y: DENSE_BASE_Y + row * DENSE_ROW_GAP + (DRIFT[index % DRIFT.length] ?? 0) * 0.35,
+    };
+  });
+
+  return {
+    dense: true,
+    compact,
+    height: Math.max(MAP_HEIGHT, DENSE_BASE_Y + (rows - 1) * DENSE_ROW_GAP + 96),
+    points,
+  };
 }
 
 /** 用三次贝塞尔画一条柔和的波峰连接线。 */
@@ -81,8 +133,10 @@ export default function PathWorldCard({
   }, []);
 
   const minMapWidth = NODE_SPACING * (world.levels.length - 1) + NODE_WIDTH + 28;
-  const mapWidth = Math.max(viewport, minMapWidth);
-  const points = buildPoints(world.levels.length, mapWidth);
+  const mapWidth =
+    world.levels.length > DENSE_THRESHOLD ? Math.max(viewport, 280) : Math.max(viewport, minMapWidth);
+  const layout = buildLayout(world.levels.length, mapWidth);
+  const points = layout.points;
 
   const derivedLevels = world.levels.map((level) => deriveLevelProgress(level, progress));
   const doneCount = derivedLevels.filter((item) => item.complete).length;
@@ -96,11 +150,19 @@ export default function PathWorldCard({
   return (
     <article
       id={world.id}
-      className={`cv-world-card cv-world-card--world-${backgroundIndex}`}
+      className={[
+        "cv-world-card",
+        `cv-world-card--world-${backgroundIndex}`,
+        layout.dense ? "cv-world-card--dense" : "",
+        layout.compact ? "cv-world-card--compact" : "",
+      ]
+        .filter(Boolean)
+        .join(" ")}
       style={
         {
           "--world-color": style.accent,
-          "--world-bg-image": `url("/assets/path/world${Number(backgroundIndex)}.webp")`,
+          // 不能用 /assets 前缀：开发代理与生产后端的 /assets 都由后端静态目录接管
+          "--world-bg-image": `url("${import.meta.env.BASE_URL}path-bg/world${Number(backgroundIndex)}.webp")`,
         } as CSSProperties
       }
     >
@@ -136,13 +198,17 @@ export default function PathWorldCard({
         </div>
       </div>
 
-      <div ref={containerRef} className="cv-world-map scrollbar-none">
-        <div className="cv-world-track" style={{ width: mapWidth, height: MAP_HEIGHT }}>
+      <div
+        ref={containerRef}
+        className="cv-world-map scrollbar-none"
+        style={layout.dense ? { overflowX: "hidden" } : undefined}
+      >
+        <div className="cv-world-track" style={{ width: mapWidth, height: layout.height }}>
           <svg
             className="cv-world-route"
             width={mapWidth}
-            height={MAP_HEIGHT}
-            viewBox={`0 0 ${mapWidth} ${MAP_HEIGHT}`}
+            height={layout.height}
+            viewBox={`0 0 ${mapWidth} ${layout.height}`}
             aria-hidden="true"
           >
             <path
@@ -192,7 +258,6 @@ export default function PathWorldCard({
                 key={level.id}
                 type="button"
                 onClick={() => onSelect(level.id)}
-                onMouseEnter={() => onSelect(level.id)}
                 onFocus={() => onSelect(level.id)}
                 onDoubleClick={() => onEnter(level.id)}
                 aria-pressed={selected}

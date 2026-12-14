@@ -72,8 +72,21 @@ export const WORLD_COLOR: Record<string, string> = {
   "recognition-frontier": "#d97706",
 };
 
-const CHAPTER_COLOR = "#0f172a";
-const LAB_COLOR = "#ea580c";
+const CHAPTER_COLOR = "#2563eb";
+const LEVEL_COLOR = "#16a34a";
+const CASE_COLOR = "#f59e0b";
+const LAB_COLOR = "#dc2626";
+
+/** 四类节点配色：与图例、页面说明保持一致（章节蓝、关卡绿、案例黄、实验红）。 */
+export const KIND_COLOR: Record<GraphNodeKind, string> = {
+  chapter: CHAPTER_COLOR,
+  level: LEVEL_COLOR,
+  case: CASE_COLOR,
+  lab: LAB_COLOR,
+};
+
+/** 图例顺序（章节、关卡、案例、实验）对应的颜色，供 ECharts categories 使用。 */
+export const CATEGORY_COLOR = [CHAPTER_COLOR, LEVEL_COLOR, CASE_COLOR, LAB_COLOR];
 
 export function buildGraphModel(source: GraphSource, options: GraphBuildOptions = {}): GraphModel {
   const chapterFilter = options.chapterFilter ?? "all";
@@ -259,8 +272,5 @@ export function resolveGraphAction(node: GraphNode): GraphAction {
 export const CATEGORY_NAMES = ["章节", "关卡", "案例", "实验"] as const;
 
 export function nodeColor(node: GraphNode): string {
-  if (node.kind === "chapter") return CHAPTER_COLOR;
-  if (node.kind === "lab") return LAB_COLOR;
-  if (node.kind === "case") return node.visited ? "#16a34a" : "#94a3b8";
-  return WORLD_COLOR[node.worldId ?? ""] ?? "#64748b";
+  return KIND_COLOR[node.kind];
 }

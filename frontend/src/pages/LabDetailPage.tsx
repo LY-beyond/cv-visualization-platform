@@ -112,7 +112,7 @@ export default function LabDetailPage() {
           </div>
         </nav>
 
-        <div className="space-y-8">
+        <div className="min-w-0 space-y-8">
           {lab.sections.map((section) => {
             const charts = lab.charts.filter((chart) => chart.sectionId === section.id);
             const figures = lab.gallery.filter((item) => item.sectionId === section.id);

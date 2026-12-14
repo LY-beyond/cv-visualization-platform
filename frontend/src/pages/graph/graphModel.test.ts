@@ -4,6 +4,8 @@ import { describe, expect, it } from "vitest";
 
 import { layeredLayout } from "./graphLayout";
 import {
+  CATEGORY_COLOR,
+  KIND_COLOR,
   buildGraphModel,
   nodeColor,
   resolveGraphAction,
@@ -83,12 +85,27 @@ describe("buildGraphModel", () => {
     expect(model.stats.degraded).toBe(true);
   });
 
-  it("访问状态影响案例颜色", () => {
+  it("四类节点颜色与图例一致：章节蓝、关卡绿、案例黄、实验红", () => {
     const model = buildGraphModel(SOURCE);
-    const visited = model.nodes.find((node) => node.id === "case:conv_slide");
-    const plain = model.nodes.find((node) => node.id === "case:sift_demo");
-    expect(visited && nodeColor(visited)).toBe("#16a34a");
-    expect(plain && nodeColor(plain)).toBe("#94a3b8");
+    const byId = (id: string) => model.nodes.find((node) => node.id === id)!;
+    expect(nodeColor(byId("chapter:ch2"))).toBe(KIND_COLOR.chapter);
+    expect(nodeColor(byId("level:base-2"))).toBe(KIND_COLOR.level);
+    expect(nodeColor(byId("case:conv_slide"))).toBe(KIND_COLOR.case);
+    expect(nodeColor(byId("lab:lab1"))).toBe(KIND_COLOR.lab);
+    // 四个类别色互不相同，且与图例顺序一一对应
+    expect(CATEGORY_COLOR).toEqual([KIND_COLOR.chapter, KIND_COLOR.level, KIND_COLOR.case, KIND_COLOR.lab]);
+    expect(new Set(CATEGORY_COLOR).size).toBe(4);
+  });
+
+  it("浏览状态只改变案例尺寸与描边，不改变类别色", () => {
+    const model = buildGraphModel(SOURCE);
+    const visited = model.nodes.find((node) => node.id === "case:conv_slide")!;
+    const plain = model.nodes.find((node) => node.id === "case:sift_demo")!;
+    expect(visited.visited).toBe(true);
+    expect(plain.visited).toBe(false);
+    expect(nodeColor(visited)).toBe(KIND_COLOR.case);
+    expect(nodeColor(plain)).toBe(KIND_COLOR.case);
+    expect(visited.symbolSize).toBeGreaterThan(plain.symbolSize);
   });
 });
 

@@ -114,7 +114,7 @@ export default function GraphView() {
         <p className="text-xs font-semibold uppercase tracking-[0.2em] text-brand-600">Knowledge Graph</p>
         <h1 className="mt-2 text-2xl font-bold text-slate-900 dark:text-white lg:text-3xl">知识图谱</h1>
         <p className="mt-2 max-w-3xl text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-          章节、关卡、案例与上机实验构成四层知识网络。支持滚轮缩放与拖拽，点击案例节点进入对应章节实验，点击橙色实验节点打开实验档案。
+          章节、关卡、案例与上机实验构成四层知识网络。支持滚轮缩放与拖拽，点击案例节点进入对应章节实验，点击红色实验节点打开实验档案。
         </p>
       </header>
 

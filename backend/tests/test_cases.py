@@ -4,6 +4,7 @@
     .venv\\Scripts\\python.exe -m unittest discover -s tests -v
 """
 
+import re
 import unittest
 from pathlib import Path
 from typing import Any, Dict
@@ -116,15 +117,37 @@ class OfflineAssetTest(unittest.TestCase):
             self.assertTrue((COURSE_ASSETS / relative).is_file(), f"缺少课件图片: {relative}")
 
     def test_frontend_has_no_remote_resources(self) -> None:
-        """离线兜底：前端源码与入口 HTML 不应引用外网资源。"""
+        """离线兜底：前端源码与入口 HTML 不应从外网加载资源。
+
+        论文来源等「点击跳转」链接不参与本地加载，允许出现在文案里；
+        这里只拦截图片、脚本、样式、字体与请求类的外网引用。
+        """
+        load_patterns = (
+            r"""src\s*=\s*["'{]\s*https?://""",
+            r"""<link\b[^>]*href\s*=\s*["']https?://""",
+            r"""url\(\s*["']?https?://""",
+            r"""@import\s+(?:url\()?\s*["']?https?://""",
+            r"""fetch\(\s*["']https?://""",
+            r"""new\s+URL\(\s*["']https?://""",
+            r"""(?:import|from)\s*\(?\s*["']https?://""",
+        )
         targets = [ROOT / "frontend" / "index.html"]
         targets.extend((ROOT / "frontend" / "src").rglob("*.ts"))
         targets.extend((ROOT / "frontend" / "src").rglob("*.tsx"))
         targets.extend((ROOT / "frontend" / "src").rglob("*.css"))
-        targets.extend((ROOT / "frontend" / "public" / "models").rglob("*.json"))
         for path in targets:
             if not path.is_file():
                 continue
+            text = path.read_text(encoding="utf-8")
+            for pattern in load_patterns:
+                match = re.search(pattern, text)
+                self.assertIsNone(
+                    match,
+                    f"{path.name} 从外网加载资源：{match.group(0) if match else ''}",
+                )
+
+        # 模型清单等本地数据文件必须完全离线
+        for path in (ROOT / "frontend" / "public" / "models").rglob("*.json"):
             text = path.read_text(encoding="utf-8")
             self.assertNotIn("http://", text, f"{path.name} 含有外网 http 资源")
             self.assertNotIn("https://", text, f"{path.name} 含有外网 https 资源")

@@ -5,7 +5,7 @@
 
 import type { EChartsOption } from "echarts";
 
-import { CATEGORY_NAMES, nodeColor, type GraphModel, type GraphNode } from "./graphModel";
+import { CATEGORY_COLOR, CATEGORY_NAMES, nodeColor, type GraphModel, type GraphNode } from "./graphModel";
 import { layeredLayout, type LayoutSize } from "./graphLayout";
 
 export type GraphLayoutKind = "force" | "layered";
@@ -39,7 +39,11 @@ export function buildGraphOption(model: GraphModel, options: GraphOptionOptions)
     name: node.name,
     category: node.category,
     symbolSize: node.symbolSize,
-    itemStyle: { color: nodeColor(node) },
+    itemStyle: {
+      color: nodeColor(node),
+      // 已浏览的案例用深绿描边标记，避免占用「案例黄」这一类别色
+      ...(node.kind === "case" && node.visited ? { borderColor: "#15803d", borderWidth: 2 } : {}),
+    },
     label: { show: node.kind !== "case" || options.showCases, fontSize: node.kind === "case" ? 9 : 11 },
     ...(positions ? positions[node.id] ?? { x: 0, y: 0 } : {}),
   }));
@@ -70,7 +74,10 @@ export function buildGraphOption(model: GraphModel, options: GraphOptionOptions)
         label: { show: true, position: "right" },
         edgeSymbol: ["none", "arrow"],
         edgeSymbolSize: degraded ? 0 : 5,
-        categories: CATEGORY_NAMES.map((name) => ({ name })),
+        categories: CATEGORY_NAMES.map((name, index) => ({
+          name,
+          itemStyle: { color: CATEGORY_COLOR[index] },
+        })),
         data,
         links: model.edges.map((edge) => ({
           source: edge.source,

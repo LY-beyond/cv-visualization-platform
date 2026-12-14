@@ -121,12 +121,12 @@ cd ..\backend
 cd backend
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 
-# 前端：类型检查与单元测试（当前 220 项）
+# 前端：类型检查与单元测试（当前 251 项）
 cd frontend
 npm run typecheck
 npm run test:unit
 
-# 浏览器端到端与无障碍（需后端 8000、前端 5173 已启动，当前 17 项）
+# 浏览器端到端与无障碍（需后端 8000、前端 5173 已启动，当前 24 项）
 $env:PLAYWRIGHT_BASE_URL="http://localhost:5173/"
 npx playwright test
 
