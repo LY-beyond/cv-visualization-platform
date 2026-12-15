@@ -17,8 +17,11 @@ import type {
 import { chapters } from "../chapters/config";
 import ReportDialog from "../reports/ReportDialog";
 import { useExperimentStore } from "../stores/experimentStore";
+import { useAssistantActionStore, useAssistantUiActions } from "./actions";
 import { buildControls, useAssistantStore } from "./context";
-import { analyzeParams, answerQuestion, diagnoseText, explainCase, generateScript } from "./rules";
+import { buildDataDigest, type DataDigest } from "./dataDigest";
+import { collectPageContent } from "./pageContent";
+import { analyzeDataReport, analyzeParams, answerQuestion, diagnoseText, explainCase, generateScript, operationGuide } from "./rules";
 
 interface ChatItem {
   id: number;
@@ -40,11 +43,13 @@ const ACTIONS: ActionDef[] = [
   { id: "explain", label: "解释算法", action: "explain_algorithm", question: "请解释当前案例的算法原理、核心步骤与关键公式。" },
   { id: "analyze", label: "分析参数", action: "analyze_params", question: "请分析当前参数的含义与取值影响，给出推荐范围和调参建议。" },
   { id: "diagnose", label: "诊断结果", action: "diagnose_result", question: "请诊断当前运行结果，指出异常、原因和下一步建议。" },
+  { id: "guide", label: "操作指导", action: "operation_guide", question: "我不知道这个案例怎么操作，请结合页面内容给出分步操作指引。" },
+  { id: "data", label: "分析数据", action: "analyze_data", question: "请基于当前结果的数据表与指标做统计分析，生成一份数据分析报告。" },
   { id: "script", label: "讲解稿", action: "video_script", question: "请生成一段可直接照读的课堂演示讲解稿。" },
   { id: "report", label: "实验报告", action: "report_text", question: "请生成实验报告中的功能说明段落。" },
 ];
 
-const CONTROL_RE = /\[(SET_PARAM|SWEEP_PARAM|HIGHLIGHT|NAVIGATE)\s*:\s*([^\]]+)\]/g;
+const CONTROL_RE = /\[(SET_PARAM|SET_PARAMS|SWEEP_PARAM|HIGHLIGHT|NAVIGATE|CLICK|OPEN_URL)\s*:\s*([^\]]+)\]/g;
 
 const ESCAPES: Record<string, string> = {
   "&": "&amp;",
@@ -192,6 +197,13 @@ export default function AssistantPanel() {
     [],
   );
 
+  // 助手自身也可被代执行：打开实验报告对话框。
+  const assistantOwnActions = useMemo(
+    () => [{ handle: "open_report", label: "打开实验报告", kind: "dialog" as const, run: () => setReportOpen(true) }],
+    [],
+  );
+  useAssistantUiActions(assistantOwnActions);
+
   useEffect(() => {
     api.assistant.status().then(setStatus).catch(() => setStatus(null));
     api.cases.list().then(setCaseCache).catch(() => setCaseCache([]));
@@ -238,16 +250,26 @@ export default function AssistantPanel() {
   );
 
   const offlineAnswer = useCallback(
-    (actionId: string, text: string): string => {
+    (actionId: string, text: string, digest?: DataDigest): string => {
       if (!context) return "";
       if (actionId === "explain") return explainCase(context);
       if (actionId === "analyze") return analyzeParams(context);
       if (actionId === "diagnose") return diagnoseText(context);
+      if (actionId === "guide") return operationGuide(context);
+      if (actionId === "data") return analyzeDataReport(context, digest);
       if (actionId === "script" || actionId === "report") return generateScript(context);
-      return answerQuestion(text, context);
+      return answerQuestion(text, context, digest);
     },
     [context],
   );
+
+  /** 控制符代执行后的本地反馈消息（不经过模型）。 */
+  const pushLocalNote = useCallback((text: string) => {
+    setMessages((previous) => [
+      ...previous,
+      { id: nextId.current++, role: "assistant", text, source: "offline" as const },
+    ]);
+  }, []);
 
   const executeControls = useCallback(
     (raw: string) => {
@@ -283,6 +305,40 @@ export default function AssistantPanel() {
         }
 
         if (!controller) continue;
+
+        if (kind === "SET_PARAMS") {
+          // 多参数一次设定：a=1; b=2（支持中英文分号分隔），逐个按契约 clamp。
+          for (const pair of body.split(/[;；]/)) {
+            const separator = pair.indexOf("=");
+            if (separator <= 0) continue;
+            const pairName = pair.slice(0, separator).trim().replace(/^param:/, "");
+            const pairSpec = controller.specs.find((item) => item.name === pairName);
+            if (!pairSpec) continue;
+            controller.setParam(pairName, coerceValue(pairSpec, pair.slice(separator + 1)));
+          }
+          continue;
+        }
+
+        if (kind === "CLICK") {
+          void useAssistantActionStore
+            .getState()
+            .run(body)
+            .then((action) => {
+              pushLocalNote(action ? `⚙ 已代为执行：${action.label}` : `⚙ 页面没有注册可执行动作「${body}」，无法代点。`);
+            });
+          continue;
+        }
+
+        if (kind === "OPEN_URL") {
+          if (/^https?:\/\/\S+$/i.test(body)) {
+            window.open(body, "_blank", "noopener,noreferrer");
+            pushLocalNote(`⚙ 已在新标签页打开链接：${body}`);
+          } else {
+            pushLocalNote(`⚙ 出于安全考虑，只允许打开 http(s) 链接，已忽略：${body}`);
+          }
+          continue;
+        }
+
         const [rawName, ...args] = body.split("|").map((part) => part.trim());
         const name = rawName.replace(/^param:/, "");
         const spec = controller.specs.find((item) => item.name === name);
@@ -310,7 +366,7 @@ export default function AssistantPanel() {
         }
       }
     },
-    [navigate],
+    [navigate, pushLocalNote],
   );
 
   const send = useCallback(
@@ -344,6 +400,9 @@ export default function AssistantPanel() {
 
       const offline = offlineAnswer(actionId, text);
       const controller = useAssistantStore.getState().controller;
+      // 实时采集：页面内容摘要、可代执行动作、以及本次运行的数据摘要（图表数据表 + 指标）。
+      const snapshot = context.caseId ? useExperimentStore.getState().snapshots[context.caseId] : undefined;
+      const digest = snapshot?.output ? buildDataDigest(snapshot.output) : undefined;
       const chatContext: AssistantChatContext = {
         chapter_id: context.chapterId,
         chapter_title: context.chapterTitle,
@@ -357,6 +416,9 @@ export default function AssistantPanel() {
         nav_candidates: navCandidates(text),
         images: context.resultSummary.images,
         charts: context.resultSummary.charts,
+        page_content: collectPageContent(),
+        ui_actions: useAssistantActionStore.getState().list(),
+        data_digest: (digest ?? {}) as Record<string, unknown>,
       };
 
       let image: string | undefined;
@@ -567,8 +629,7 @@ export default function AssistantPanel() {
           <div ref={scrollRef} className="scrollbar-thin flex-1 space-y-3 overflow-y-auto px-3 py-3">
             {messages.length === 0 && !loading && (
               <p className="text-xs leading-relaxed text-slate-400">
-                我会读取当前案例的参数、指标与步骤，可直接提问，例如“这个阈值合适吗”“把低阈值调到 30 看看”。
-                需要时我会修改页面参数、高亮控件或跳转到相关案例。
+                我能读取当前页面的参数、指标、步骤与内容，帮你答疑、指导操作、精准调参、分析图表数据，也能代你点按钮（导出图片、打开报告等）。可直接提问，例如「这个页面怎么操作」「把阈值从 30 调到 120」「分析当前图表数据」。
               </p>
             )}
 

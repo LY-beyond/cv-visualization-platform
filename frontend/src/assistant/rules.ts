@@ -4,6 +4,7 @@
  */
 
 import { getGuidance } from "../cases/guidance";
+import type { DataDigest } from "./dataDigest";
 import type { AssistantContext } from "./context";
 
 export type DiagnosisLevel = "info" | "warn" | "error";
@@ -544,11 +545,110 @@ export function generateScript(ctx: AssistantContext): string {
 }
 
 /** 简单关键词路由，让自由提问也能得到可用回答。 */
-export function answerQuestion(question: string, ctx: AssistantContext): string {
+export function answerQuestion(question: string, ctx: AssistantContext, digest?: DataDigest): string {
   const text = question.trim();
   if (!text) return "请输入问题，或直接点击上方的快捷动作。";
   if (/讲解稿|讲稿|演示稿|串词/.test(text)) return generateScript(ctx);
-  if (/参数|调参|阈值/.test(text)) return analyzeParams(ctx);
+  if (/怎么操作|如何操作|不知道怎么|步骤|指引|点哪里|怎么用/.test(text)) return operationGuide(ctx);
+  if (/分析|统计|数据|图表|报告/.test(text)) return analyzeDataReport(ctx, digest);
+  if (/调参|调到|设为|改成|阈值/.test(text) && !/参数.*含义|含义.*参数/.test(text)) return analyzeParams(ctx);
   if (/诊断|结果|为什么|原因|问题/.test(text)) return diagnoseText(ctx);
-  return `${explainCase(ctx)}\n\n【针对你的问题】\n当前自由提问仅支持离线规则回答，可尝试“分析参数”“诊断结果”或“生成讲解稿”。`;
+  return `${explainCase(ctx)}\n\n【针对你的问题】\n当前自由提问仅支持离线规则回答，可尝试“操作指导”“分析数据”“分析参数”或“诊断结果”。`;
+}
+
+/**
+ * 操作指导：根据上下文（参数控件、结果规模、案例指引）生成编号操作步骤。
+ * 只引用上下文中确实存在的能力，不虚构页面上没有的按钮。
+ */
+export function operationGuide(ctx: AssistantContext): string {
+  const guidance = getGuidance(ctx.caseId ?? "");
+  const controlEntries = Object.entries(ctx.controls ?? {});
+  const { images, charts } = ctx.resultSummary;
+  const lines: string[] = [
+    `【操作指导】${ctx.caseName ?? ctx.caseId ?? "当前案例"}（${ctx.chapterTitle}）`,
+    "",
+    "当前页面具备的能力：",
+  ];
+
+  if (controlEntries.length > 0) {
+    lines.push(
+      `- 参数面板：${controlEntries.length} 个可调参数（${controlEntries
+        .slice(0, 6)
+        .map(([label, control]) => {
+          const range = typeof control.minimum === "number" && typeof control.maximum === "number"
+            ? `，范围 ${control.minimum}~${control.maximum}`
+            : "";
+          return `${label}=当前 ${String(control.value)}${range}`;
+        })
+        .join("；")}${controlEntries.length > 6 ? " 等" : ""}）`,
+    );
+  } else {
+    lines.push("- 本案例没有可调参数面板，直接观察结果即可。");
+  }
+  lines.push(`- 结果区：指标 ${Object.keys(ctx.metrics).length} 项、图像 ${images} 张、图表 ${charts} 张${ctx.steps.length > 0 ? `、步骤回放 ${ctx.steps.length} 步` : ""}。`);
+  lines.push("- 产物下载：结果图像 PNG、指标 CSV、结构化 JSON，以及右上角「实验报告」对话框（HTML/JSON/打印）。");
+  lines.push("- 学习助手：可以让我代你改参数、扫参、导出文件或跳转案例。");
+
+  if (guidance.hints.length > 0) {
+    lines.push("", "结合案例指引的尝试路径：");
+    guidance.hints.slice(0, 4).forEach((hint, index) => lines.push(`${index + 1}. ${hint}`));
+  }
+
+  lines.push(
+    "",
+    "推荐操作顺序：",
+    "1. 按上面的参数建议在面板中调整一两个关键参数；",
+    ctx.steps.length > 0 ? "2. 观察结果区指标卡与图像变化，用步骤回放逐步查看中间过程；" : "2. 观察结果区指标卡与图像变化；",
+    "3. 把疑惑直接输入对话框问我，例如「把阈值调到 80 再对比」「分析当前图表数据」。",
+  );
+  return lines.join("\n");
+}
+
+/**
+ * 数据分析报告（离线）：基于 dataDigest（图表数据表 + 指标）做极值/均值/规模统计。
+ * 所有数字均来自上下文，可复算；没有数据时如实说明。
+ */
+export function analyzeDataReport(ctx: AssistantContext, digest?: DataDigest): string {
+  const lines: string[] = [`【数据分析报告】${ctx.caseName ?? ctx.caseId ?? "当前案例"}`];
+  const statements = digest?.statements ?? [];
+
+  if (statements.length === 0) {
+    return `${lines.join("\n")}\n\n当前还没有可分析的数据：请先运行案例，产生指标、图像或图表后再点「分析数据」。`;
+  }
+
+  lines.push("", "一、指标概览");
+  digest!.metrics.forEach((line) => lines.push(`- ${line}`));
+
+  if (digest!.chart_tables.length > 0) {
+    lines.push("", "二、图表数据统计");
+    for (const table of digest!.chart_tables) {
+      lines.push(`- 表「${table.title}」：${table.rows.length} 行 × ${table.columns.length} 列（列：${table.columns.join("、")}）`);
+      for (const stat of table.stats) {
+        if (stat.min === undefined || stat.max === undefined || stat.mean === undefined) continue;
+        lines.push(
+          `  · 数值列「${stat.column}」：min=${fmt(stat.min)}，max=${fmt(stat.max)}，mean=${fmt(stat.mean)}`,
+        );
+      }
+    }
+  }
+
+  const numericStatements = statements.filter((line) => /min=/.test(line));
+  lines.push("", "三、客观结论");
+  if (numericStatements.length > 0) {
+    lines.push("- 以上统计全部来自当前运行结果的数据表，可在指标卡与图表中逐一对应核对。");
+  } else {
+    lines.push("- 本次结果以分类/文本型指标为主，缺少可统计的数值序列，建议结合图像定性判断。");
+  }
+  if (digest!.images.length > 0) {
+    lines.push(`- 本次共输出 ${digest!.images.length} 张结果图像（${digest!.images.map((image) => image.title).join("、")}），可对照图表数据交叉验证。`);
+  }
+  lines.push("", "四、建议");
+  lines.push("- 想要趋势结论，可让我扫参（例如「把阈值从 30 扫到 120」）后再次运行并重新分析。");
+  lines.push("- 需要写入实验报告时，点「实验报告」可导出包含同样数据表的 HTML/JSON。");
+  return lines.join("\n");
+}
+
+function fmt(value: number): string {
+  if (Math.abs(value) >= 1000) return value.toFixed(0);
+  return value.toFixed(3).replace(/0+$/, "").replace(/\.$/, "");
 }

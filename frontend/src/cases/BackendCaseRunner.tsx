@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { api } from "../api/client";
 import type { CaseInputs, CaseMeta, CaseOutput } from "../api/types";
+import { useAssistantUiActions, type RegisteredAssistantAction } from "../assistant/actions";
 import { buildAssistantContext, buildControls, useAssistantStore } from "../assistant/context";
 import { findChapter } from "../chapters/config";
 import ParamPanel from "../components/ParamPanel";
@@ -194,6 +195,24 @@ export default function BackendCaseRunner({
     context.drawImage(video, 0, 0, canvas.width, canvas.height);
     setCaptured(canvas.toDataURL("image/jpeg", 0.9));
   }, [camera.videoRef]);
+
+  // 把「运行计算」与摄像头操作注册为学习助手可代执行动作。
+  const assistantActions = useMemo<RegisteredAssistantAction[]>(() => {
+    const list: RegisteredAssistantAction[] = canRun
+      ? [{ handle: "run_case", label: "运行后端计算", kind: "compute", run: () => void run() }]
+      : [];
+    if (supportsCamera) {
+      list.push({
+        handle: "toggle_camera",
+        label: cameraLive ? "关闭摄像头" : "打开摄像头",
+        kind: "camera",
+        run: () => (cameraLive ? camera.stop() : void camera.start()),
+      });
+      list.push({ handle: "capture_frame", label: "抓拍一帧并对齐", kind: "camera", run: captureFrame });
+    }
+    return list;
+  }, [camera, cameraLive, canRun, captureFrame, run, supportsCamera]);
+  useAssistantUiActions(assistantActions);
 
   useEffect(() => {
     if (!autoRun || !canRun) return;

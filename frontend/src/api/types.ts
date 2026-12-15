@@ -261,6 +261,12 @@ export interface AssistantControlPayload {
   options?: { label: string; value: string }[];
 }
 
+export interface AssistantUiActionPayload {
+  handle: string;
+  label: string;
+  kind: string;
+}
+
 export interface AssistantChatContext {
   chapter_id: string;
   chapter_title: string;
@@ -274,6 +280,12 @@ export interface AssistantChatContext {
   nav_candidates: { path: string; label: string }[];
   images: number;
   charts: number;
+  /** 当前页面可见内容摘要（标题/按钮/图像说明/表格），用于页面答疑。 */
+  page_content: string;
+  /** 页面注册的可代执行动作（导出、运行、打开报告等），CLICK 只能使用其中句柄。 */
+  ui_actions: AssistantUiActionPayload[];
+  /** 图表数据表、指标与统计摘要，用于数据分析。 */
+  data_digest: Record<string, unknown>;
 }
 
 export interface AssistantChatRequest {

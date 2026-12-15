@@ -111,7 +111,8 @@ export function toSerializable(value: unknown): unknown {
   return serialized === undefined ? null : JSON.parse(serialized) as unknown;
 }
 
-function chartTables(option: Record<string, unknown>): ReportChartTable[] {
+/** 从 ECharts option 提取数据表；实验报告与学习助手数据摘要共用。 */
+export function chartTables(option: Record<string, unknown>): ReportChartTable[] {
   const series = Array.isArray(option.series) ? option.series as Record<string, unknown>[] : [];
   const xAxis = Array.isArray(option.xAxis) ? option.xAxis[0] : option.xAxis;
   const categories = xAxis && typeof xAxis === "object" && Array.isArray((xAxis as Record<string, unknown>).data)

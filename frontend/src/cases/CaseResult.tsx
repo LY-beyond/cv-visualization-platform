@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState } from "react";
 import type { EChartsOption } from "echarts";
 
 import type { CaseOutput } from "../api/types";
+import { useAssistantUiActions, type RegisteredAssistantAction } from "../assistant/actions";
 import { diagnoseReport, type DiagnosisLevel } from "../assistant/rules";
 import Formula from "../viz/Formula";
 import StepPlayer, { type StepPlayerStep } from "../viz/StepPlayer";
@@ -81,19 +82,19 @@ export default function CaseResult({ output, caseId = "", caseName, params = {} 
   const [artifactNote, setArtifactNote] = useState<string | null>(null);
   const stem = artifactStem(caseId || "case", caseName);
 
-  const exportMetricsCsv = () => {
+  const exportMetricsCsv = useCallback(() => {
     downloadText(`${stem}-指标.csv`, metricsToCsv(output.metrics ?? {}), "text/csv;charset=utf-8");
     setArtifactNote(`已导出指标 CSV（${metrics.length} 项）`);
-  };
-  const exportOutputJson = () => {
+  }, [metrics.length, output, stem]);
+  const exportOutputJson = useCallback(() => {
     downloadText(
       `${stem}-结果.json`,
       buildOutputJson({ caseId, caseName, params, output }),
       "application/json;charset=utf-8",
     );
     setArtifactNote("已导出结构化 JSON（参数 + 结果，本地生成）");
-  };
-  const exportDiagnosisJson = () => {
+  }, [caseId, caseName, output, params, stem]);
+  const exportDiagnosisJson = useCallback(() => {
     const payload = {
       schemaVersion: "cvp.diagnosis.v1",
       source: diagnoses.source,
@@ -103,8 +104,8 @@ export default function CaseResult({ output, caseId = "", caseName, params = {} 
     };
     downloadText(`${stem}-诊断.json`, `${JSON.stringify(payload, null, 2)}\n`, "application/json;charset=utf-8");
     setArtifactNote("已导出诊断 JSON（本地规则生成）");
-  };
-  const saveImage = async (src: string, index: number, title?: string) => {
+  }, [caseId, caseName, diagnoses, stem]);
+  const saveImage = useCallback(async (src: string, index: number, title?: string) => {
     try {
       const name = `${stem}-${title ? artifactStem(title) : `图${index + 1}`}.png`;
       await downloadImage(src, name);
@@ -112,7 +113,30 @@ export default function CaseResult({ output, caseId = "", caseName, params = {} 
     } catch (error) {
       setArtifactNote(error instanceof Error ? error.message : "图像保存失败");
     }
-  };
+  }, [stem]);
+
+  // —— 把产物下载按钮注册为学习助手可代执行动作 ——
+  const assistantActions = useMemo<RegisteredAssistantAction[]>(() => {
+    const list: RegisteredAssistantAction[] = [
+      { handle: "export_output_json", label: "导出结构化 JSON", kind: "export", run: exportOutputJson },
+    ];
+    if (metrics.length > 0) {
+      list.push({ handle: "export_metrics_csv", label: "导出指标 CSV", kind: "export", run: exportMetricsCsv });
+    }
+    if (diagnoses.items.length > 0) {
+      list.push({ handle: "export_diagnosis_json", label: "导出诊断 JSON", kind: "export", run: exportDiagnosisJson });
+    }
+    images.forEach((item, index) => {
+      list.push({
+        handle: `export_image_${index + 1}`,
+        label: `下载图像「${item.title ?? `图${index + 1}`}」`,
+        kind: "export",
+        run: () => void saveImage(item.src, index, item.title),
+      });
+    });
+    return list;
+  }, [diagnoses, exportDiagnosisJson, exportMetricsCsv, exportOutputJson, images, metrics.length, saveImage]);
+  useAssistantUiActions(assistantActions);
 
   return (
     <div className="space-y-5">

@@ -27,6 +27,14 @@ class NavCandidate(BaseModel):
     label: str
 
 
+class UiAction(BaseModel):
+    """页面注册的可代执行动作（导出、运行、打开报告等）。"""
+
+    handle: str
+    label: str = ""
+    kind: str = "custom"
+
+
 class AssistantContext(BaseModel):
     chapter_id: str = ""
     chapter_title: str = ""
@@ -40,6 +48,12 @@ class AssistantContext(BaseModel):
     nav_candidates: List[NavCandidate] = Field(default_factory=list)
     images: int = 0
     charts: int = 0
+    # 页面可见内容摘要（标题/按钮/图像说明/表格），供页面答疑与操作指导。
+    page_content: str = ""
+    # 可代执行动作清单；CLICK 控制符只能使用其中的 handle。
+    ui_actions: List[UiAction] = Field(default_factory=list)
+    # 图表数据表、指标与统计摘要，供数据分析；结构由前端 dataDigest 生成。
+    data_digest: Dict[str, Any] = Field(default_factory=dict)
 
 
 class ChatMessage(BaseModel):

@@ -121,7 +121,7 @@ cd ..\backend
 cd backend
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 
-# 前端：类型检查与单元测试（当前 331 项）
+# 前端：类型检查与单元测试（当前 337 项）
 cd frontend
 npm run typecheck
 npm run test:unit
