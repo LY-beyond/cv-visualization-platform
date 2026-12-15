@@ -171,10 +171,21 @@ export interface RcnnDemo {
 export async function loadYoloSamples(): Promise<YoloSample[]> {
   const response = await fetch(`${assetsRoot}/samples.json`);
   if (!response.ok) throw new Error("检测示例清单加载失败");
-  const payload = (await response.json()) as { samples: Omit<YoloSample, "image">[] };
+  // 清单 JSON 用 class 字段表示类别，这里统一归一化成 label，避免下游取到 undefined。
+  const payload = (await response.json()) as {
+    samples: (Omit<YoloSample, "image" | "boxes"> & {
+      boxes: { id: number; class?: string; label?: string; score: number; bbox: [number, number, number, number] }[];
+    })[];
+  };
   return payload.samples.map((sample) => ({
     ...sample,
     image: `${assetsRoot}/${sample.id}.jpg`,
+    boxes: sample.boxes.map((box) => ({
+      id: box.id,
+      label: box.label ?? box.class ?? "object",
+      score: box.score,
+      bbox: box.bbox,
+    })),
   }));
 }
 

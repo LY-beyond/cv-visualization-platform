@@ -204,7 +204,7 @@ test("光流区分合成真值与真实双图指标，并用键盘查看逐层�
   page.on("request", (request) => {
     if (request.method() !== "GET" && new URL(request.url()).pathname.startsWith("/api/")) uploads.push(request.url());
   });
-  await go(page, "chapters/ch8/case/optical_flow_lk");
+  await go(page, "chapters/ch7/case/optical_flow_lk");
   await expect(statValue(page, "平均 EPE (px)")).not.toHaveText("—", { timeout: 20_000 });
 
   await page.getByRole("button", { name: "双图", exact: true }).click();
@@ -240,7 +240,7 @@ test("光流从本地 WebM 采样相邻帧，暗色窄屏下不发上传请求",
   page.on("request", (request) => {
     if (request.method() !== "GET" && new URL(request.url()).pathname.startsWith("/api/")) uploads.push(request.url());
   });
-  await go(page, "chapters/ch8/case/optical_flow_lk");
+  await go(page, "chapters/ch7/case/optical_flow_lk");
   await expect(page.locator("html")).toHaveClass(/dark/);
   await page.getByRole("button", { name: "视频", exact: true }).click();
   await page.getByLabel("选择本地视频", { exact: true }).setInputFiles({ name: "moving-scene.webm", mimeType: "video/webm", buffer: video });

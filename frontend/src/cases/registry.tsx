@@ -59,7 +59,19 @@ const PhashLab = lazy(() => import("./frontend/hash/PhashLab"));
 const LiveDetectLab = lazy(() => import("./frontend/live/LiveDetectLab"));
 const TemporalLocalizationLab = lazy(() => import("./frontend/ActionCases").then((module) => ({ default: module.TemporalLocalizationLab })));
 const Conv3dReceptiveLab = lazy(() => import("./frontend/ActionCases").then((module) => ({ default: module.Conv3dReceptiveLab })));
+const StipBowLab = lazy(() => import("./frontend/StipBowLab"));
+const ActionLab7Panel = lazy(() => import("./frontend/ActionLab7Panel"));
 const SotMetricLab = lazy(() => import("./frontend/TrackingCases").then((module) => ({ default: module.SotMetricLab })));
+const DepthSensorLab = lazy(() => import("./frontend/DepthSensorLab").then((module) => ({ default: module.DepthSensorLab })));
+const RestorationLab = lazy(() => import("./frontend/RestorationLab"));
+const PoseHeatmapLab = lazy(() => import("./frontend/PoseHeatmapLab"));
+const VaeLab = lazy(() => import("./frontend/VaeLab"));
+const TraditionalDetectLab = lazy(() => import("./frontend/DetectionLabs").then((module) => ({ default: module.TraditionalDetectLab })));
+const DetrMatchLab = lazy(() => import("./frontend/DetectionLabs").then((module) => ({ default: module.DetrMatchLab })));
+const AnomalyDetectLab = lazy(() => import("./frontend/DetectionLabs").then((module) => ({ default: module.AnomalyDetectLab })));
+const MeanShiftLab = lazy(() => import("./frontend/TrackingCases").then((module) => ({ default: module.MeanShiftLab })));
+const SiamKcfLab = lazy(() => import("./frontend/TrackingCases").then((module) => ({ default: module.SiamKcfLab })));
+const MotAssocLab = lazy(() => import("./frontend/TrackingCases").then((module) => ({ default: module.MotAssocLab })));
 
 export type CaseComponent = ComponentType<{ meta: CaseMeta }>;
 
@@ -102,7 +114,19 @@ const registry: Record<string, CaseComponent> = {
   realtime_detect: LiveDetectLab,
   temporal_action_localization: TemporalLocalizationLab,
   conv3d_receptive: Conv3dReceptiveLab,
+  stip_bow_lab: StipBowLab,
+  action_lab7_panel: ActionLab7Panel,
   sot_metric_lab: SotMetricLab,
+  depth_sensor_lab: DepthSensorLab,
+  restoration_lab: RestorationLab,
+  pose_heatmap_lab: PoseHeatmapLab,
+  vae_latent_lab: VaeLab,
+  traditional_detect_lab: TraditionalDetectLab,
+  detr_match_lab: DetrMatchLab,
+  anomaly_detect_lab: AnomalyDetectLab,
+  meanshift_lab: MeanShiftLab,
+  siam_kcf_lab: SiamKcfLab,
+  mot_assoc_lab: MotAssocLab,
   block_matching: StereoLab,
   box_format: BoxFormatDemo,
   iou_calc: IouCalculator,

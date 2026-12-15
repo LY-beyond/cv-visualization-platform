@@ -69,6 +69,7 @@ export const learningWorlds: LearningWorld[] = [
           { chapterId: "ch2", caseId: "conv_slide" },
           { chapterId: "ch2", caseId: "pooling_demo" },
           { chapterId: "ch2", caseId: "lab2-filter-compare" },
+          { chapterId: "ch2", caseId: "restoration_lab" },
         ],
       },
       {
@@ -289,6 +290,9 @@ export const learningWorlds: LearningWorld[] = [
           { chapterId: "ch5", caseId: "lab5-yolo-decode" },
           { chapterId: "ch5", caseId: "lab5-letterbox" },
           { chapterId: "ch5", caseId: "lab5-nms-lab" },
+          { chapterId: "ch5", caseId: "traditional_detect_lab" },
+          { chapterId: "ch5", caseId: "detr_match_lab" },
+          { chapterId: "ch5", caseId: "anomaly_detect_lab" },
           { chapterId: "ch5", caseId: "realtime_detect" },
         ],
       },
@@ -375,6 +379,9 @@ export const learningWorlds: LearningWorld[] = [
         cases: [
           { chapterId: "ch7", caseId: "tracking_kalman" },
           { chapterId: "ch7", caseId: "sot_metric_lab" },
+          { chapterId: "ch7", caseId: "meanshift_lab" },
+          { chapterId: "ch7", caseId: "siam_kcf_lab" },
+          { chapterId: "ch7", caseId: "mot_assoc_lab" },
         ],
       },
       {
@@ -389,7 +396,8 @@ export const learningWorlds: LearningWorld[] = [
         metrics: ["平均位移", "末端误差", "RMS 重投影误差", "fx/fy/cx/cy"],
         prerequisites: ["track-1"],
         cases: [
-          { chapterId: "ch8", caseId: "optical_flow_lk" },
+          { chapterId: "ch7", caseId: "flow_constraint" },
+          { chapterId: "ch7", caseId: "optical_flow_lk" },
           { chapterId: "ch8", caseId: "camera_calibration" },
         ],
       },
@@ -409,6 +417,7 @@ export const learningWorlds: LearningWorld[] = [
           { chapterId: "ch8", caseId: "block_matching" },
           { chapterId: "ch8", caseId: "epipolar_geometry" },
           { chapterId: "ch8", caseId: "triangulation" },
+          { chapterId: "ch8", caseId: "depth_sensor_lab" },
         ],
       },
       {
@@ -435,7 +444,7 @@ export const learningWorlds: LearningWorld[] = [
         concepts: ["MoveNet", "自顶向下", "自底向上", "COCO 关键点"],
         metrics: ["推理延迟", "人数", "关键点置信度"],
         prerequisites: ["vqa-1"],
-        cases: [{ chapterId: "ch10", caseId: "pose_lab" }],
+        cases: [{ chapterId: "ch10", caseId: "pose_lab" }, { chapterId: "ch10", caseId: "pose_heatmap_lab" }],
       },
       {
         id: "gen-1",
@@ -448,7 +457,7 @@ export const learningWorlds: LearningWorld[] = [
         concepts: ["DCGAN", "极小极大博弈", "模式坍塌", "潜变量插值"],
         metrics: ["loss_g", "loss_d", "D(real)", "D(fake)"],
         prerequisites: ["pose-1"],
-        cases: [{ chapterId: "ch11", caseId: "gan_lab" }],
+        cases: [{ chapterId: "ch11", caseId: "gan_lab" }, { chapterId: "ch11", caseId: "vae_latent_lab" }],
       },
     ],
   },

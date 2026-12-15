@@ -12,7 +12,7 @@ export default function ChapterLabStep() {
   const location = useLocation();
 
   const chapterDatasets = datasets.filter((item) => item.chapter === chapter.id);
-  const visibleDatasets = chapterDatasets.length > 0 ? chapterDatasets : datasets;
+  const hasChapterDatasets = chapterDatasets.length > 0;
   const activeCase = cases.find((item) => item.id === activeCaseId) ?? null;
 
   // 支持 /chapters/:id/lab#case-xxx 直达案例
@@ -33,20 +33,29 @@ export default function ChapterLabStep() {
       </div>
 
       <div className="grid gap-4 rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900 md:grid-cols-2">
-        <label className="text-sm">
-          <span className="text-slate-500 dark:text-slate-400">数据集</span>
-          <select
-            value={datasetId ?? ""}
-            onChange={(event) => selectDataset(event.target.value)}
-            className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
-          >
-            {visibleDatasets.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.name}
-              </option>
-            ))}
-          </select>
-        </label>
+        {hasChapterDatasets ? (
+          <label className="text-sm">
+            <span className="text-slate-500 dark:text-slate-400">数据集</span>
+            <select
+              value={datasetId ?? ""}
+              onChange={(event) => selectDataset(event.target.value)}
+              className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+            >
+              {chapterDatasets.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : (
+          <div className="text-sm">
+            <span className="text-slate-500 dark:text-slate-400">数据集</span>
+            <p className="mt-1.5 rounded-lg bg-slate-50 px-3 py-2 text-xs leading-relaxed text-slate-500 dark:bg-slate-800/60 dark:text-slate-400">
+              本章案例使用合成视频或实验原始数据，不依赖数据集下载；相关真实结果见「实验七真实结果面板」。
+            </p>
+          </div>
+        )}
         <div className="text-sm">
           <span className="text-slate-500 dark:text-slate-400">输入图片</span>
           <div className="mt-1.5">

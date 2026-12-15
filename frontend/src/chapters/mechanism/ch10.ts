@@ -71,7 +71,7 @@ export const ch10Mechanism: MechanismContent = [
     paragraphs: [
       "峰值解码的量化误差可达热图步长的一半（stride=4 时误差上限 2 像素）。DARK（Distribution-Aware coordinate Representation of KeYpoint，CVPR 2020）用峰值周围的分布信息解码：对热图峰值的 log 分布拟合二维高斯，用高斯中心作为亚像素坐标；简单版本是在峰值邻域做加权质心。这些技巧不需要改网络、零推理开销，平均提升 1~2 个 AP。",
       "评价方面，PCK（Percentage of Correct Keypoints）定义「预测点与真值距离 ≤ α·图像尺寸」的比例，α=0.2 即 PCK@0.2，阈值宽松、适合教学与移动端演示；学术基准用 OKS——按每条骨骼的面积与长度归一化距离，得到关键点版 IoU，再按 COCO 规则算 AP。",
-      "课程实验把评价做成实时可视化：pose_lab 在摄像头画面上叠加骨架与关键点置信度，动作识别链路（实验七）则进一步把姿态序列转成特征向量。理解「热图 → 峰值 → 坐标 → 指标」这条链，就能看懂任何姿态论文的实验表。",
+      "课程实验把评价做成实时可视化：pose_lab 在摄像头画面上叠加骨架与关键点置信度，pose_heatmap_lab 则由真值关键点生成高斯热图，对比 argmax 与邻域质心解码的误差并统计 PCK@0.2；动作识别链路（实验七）则进一步把姿态序列转成特征向量。理解「热图 → 峰值 → 坐标 → 指标」这条链，就能看懂任何姿态论文的实验表。",
     ],
     formulas: [
       {

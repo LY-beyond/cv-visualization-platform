@@ -93,7 +93,7 @@ test("GRAPH 文本节点列表可用键盘进入案例", async ({ page }) => {
   const caseLink = page.getByRole("button", { name: /案例\s*optical_flow_lk/ });
   await caseLink.focus();
   await page.keyboard.press("Enter");
-  await expect(page).toHaveURL(/\/chapters\/ch8\/case\/optical_flow_lk\/?$/);
+  await expect(page).toHaveURL(/\/chapters\/ch7\/case\/optical_flow_lk\/?$/);
 });
 
 test("3D 场景支持键盘旋转重置并响应 reduced-motion", async ({ page }) => {
